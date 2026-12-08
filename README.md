@@ -9,9 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm)
-  - [Rapports, sévérités et codes retour](#6-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#7-tester-en-local-avec-kind-wsl--linux)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd)
+  - [Rapports, sévérités et codes retour](#7-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#8-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -53,6 +54,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Docker | [scripts/docker.py](scripts/docker.py) | 91 contrôles : Dockerfiles, démon, versions vulnérables (runc, Engine, containerd, noyau), conteneurs, images. Voir [Scanner Docker](#3-scanner-docker). |
 | Kubernetes | [scripts/kubernetes.py](scripts/kubernetes.py) | 43 contrôles : workloads (privileged, root, hostPath, seccomp...), RBAC, réseau (NetworkPolicy, exposition, TLS), secrets, objets générés par les charts Helm, cluster (version, Pod Security Admission). Voir [Scanner Kubernetes](#4-scanner-kubernetes). |
 | Helm | [scripts/helm.py](scripts/helm.py) | 17 contrôles : charts (dépendances, secrets dans `values.yaml`, clés privées, format Helm 2, lint), releases installées (échec, valeurs sensibles, ancienneté, Tiller) **et objets installés par chaque release** (contrôles Kubernetes). Voir [Scanner Helm](#5-scanner-helm). |
+| Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
 
 ## Lancer avec Docker
 
@@ -65,6 +67,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 docker [options]` | Scanner Docker seul, avec toutes ses options |
 | `guard:1.0 kubernetes [options]` (alias `k8s`) | Scanner Kubernetes seul, avec toutes ses options |
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
+| `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -72,7 +75,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 
 Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
-**Options communes** (plusieurs produits / `all`) : `--path` (répétable), `--files-only`, `--include-system` (kubernetes, helm), `--min-severity`, `--fail-on`, `--json`, `--no-color`.
+**Options communes** (plusieurs produits / `all`) : `--path` (répétable), `--files-only`, `--include-system` (kubernetes, helm, argocd), `--min-severity`, `--fail-on`, `--json`, `--no-color`.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
@@ -128,6 +131,8 @@ Les commandes ci-dessous sont en PowerShell. Sous Linux/macOS, remplacer `${PWD}
 | Échec (code 1) si HIGH ou plus (CI) | ajouter `--fail-on HIGH` |
 | Liste des contrôles | `docker run --rm guard:1.0 docker --list-checks` |
 
+Commandes de test avec un conteneur volontairement vulnérable : [Tester Docker](#tester-docker).
+
 ### 4. Scanner Kubernetes
 
 Deux sources, combinables :
@@ -141,6 +146,8 @@ Deux sources, combinables :
 | Cluster précis + manifests | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 kubernetes --context mon-cluster --path /src` |
 | Inclure les namespaces système | ajouter `--include-system` |
 | Liste des contrôles | `docker run --rm guard:1.0 kubernetes --list-checks` |
+
+Commandes de test avec des ressources volontairement vulnérables : [Tester Kubernetes](#tester-kubernetes).
 
 Les options `--min-severity`, `--fail-on` et `--json` fonctionnent comme pour le scanner Docker.
 
@@ -166,9 +173,38 @@ Deux sources, combinables :
 | Kubernetes + Helm en une fois | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 kubernetes,helm` |
 | Liste des contrôles | `docker run --rm guard:1.0 helm --list-checks` |
 
+Commandes de test avec une release volontairement vulnérable : [Tester Helm](#tester-helm).
+
 **Exemptions** : un objet peut porter l'annotation `guard/ignore: "K8S-R03,K8S-W15"` pour ignorer des contrôles précis (à justifier en commentaire).
 
-### 6. Rapports, sévérités et codes retour
+### 6. Scanner Argo CD
+
+Deux sources, combinables :
+- **Manifests GitOps** d'un dossier (`--path`) : `Application`, `ApplicationSet`, `AppProject`, ConfigMaps `argocd-cm`, `argocd-rbac-cm`, `argocd-cmd-params-cm`, secrets de dépôts et de clusters (`argocd.argoproj.io/secret-type`). Aucun cluster requis.
+- **Installation dans le cluster** (détectée via le Deployment `argocd-server`) :
+  - **version** d'Argo CD et CVE connues : CVE-2022-24348 (path traversal Helm), CVE-2022-29165 (contournement d'authentification), CVE-2023-40029, CVE-2024-31989 (Redis sans mot de passe), CVE-2025-55190 ; version non maintenue ;
+  - **configuration** : authentification désactivée, accès anonyme, secret `argocd-initial-admin-secret` toujours présent, compte admin local, TLS désactivé, `policy.default` trop permissif, règles RBAC `*`, secret SSO en clair, terminal web, kustomize `LoadRestrictionsNone` ;
+  - **exposition** : `argocd-server` en LoadBalancer / NodePort, Ingress sans TLS, ClusterRoles d'Argo CD avec `*` sur `*` ;
+  - **projets et applications** : projet sans restriction (`sourceRepos`, `destinations`, `clusterResourceWhitelist` à `*`), application dans `default`, dépôt HTTP, secrets dans les valeurs Helm, `valueFiles` hors du dépôt, déploiement dans un namespace système, application dégradée ;
+  - **dépôts et clusters enregistrés** : TLS non vérifié, dépôt HTTP.
+
+Seuls les champs `url`, `insecure` et `config` des secrets d'Argo CD sont lus, jamais affichés ; les mots de passe et jetons ne sont pas lus.
+
+**Droits nécessaires** (lecture seule) : `applications`, `applicationsets`, `appprojects` (groupe `argoproj.io`), `deployments`, `services`, `ingresses`, `clusterroles`, et dans le namespace d'Argo CD : `configmaps` et `secrets`. Sans accès aux Secrets, le contrôle `ACD-S04` (INFO) le signale.
+
+| Objectif | Commande |
+|----------|----------|
+| Manifests GitOps uniquement (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 argocd --path /src --skip-cluster` |
+| Installation Argo CD du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 argocd` |
+| Cluster précis + manifests | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 argocd --context mon-cluster --path /src` |
+| Kubernetes + Helm + Argo CD | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 kubernetes,helm,argocd` |
+| Liste des contrôles | `docker run --rm guard:1.0 argocd --list-checks` |
+
+Commandes de test avec une installation Argo CD dans kind : [Tester Argo CD](#tester-argo-cd).
+
+L'alias `argo` est accepté (`guard:1.0 argo`).
+
+### 7. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -213,7 +249,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 7. Tester en local avec kind (WSL / Linux)
+### 8. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -264,19 +300,108 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-
 subjects: [{kind: ServiceAccount, name: default, namespace: demo}]
 ```
 
-**c) Lancer les scans**
+**c) Préparer la session de test**
+
+À lancer une fois par terminal, à la racine du dépôt guard :
 
 ```bash
 cd /chemin/vers/guard
 docker build -t guard:1.0 .
 GID=$(stat -c %g /var/run/docker.sock)   # 1001 sous WSL Ubuntu, 0 sur Docker Desktop
 KUBE="-v $HOME/kind-guard-test.yaml:/kube/config:ro -e KUBECONFIG=/kube/config"   # sans guillemets à l'usage
+K="kubectl --context kind-guard-test"
+docker run --rm guard:1.0 list            # produits disponibles
+```
 
-# Kubernetes seul (--network kind : même réseau Docker que le cluster)
+`--network kind` place le conteneur guard sur le même réseau Docker que le cluster.
+
+#### Tester Docker
+
+```bash
+# Un conteneur volontairement vulnérable
+docker run -d --name guard-demo --privileged -v /var/run/docker.sock:/var/run/docker.sock \
+  -e DB_PASSWORD=s3cr3t nginx:latest
+
+# Démon, versions, conteneurs, images + Dockerfiles du dépôt
+docker run --rm --group-add "$GID" -v /var/run/docker.sock:/var/run/docker.sock \
+  -v "$PWD":/src:ro guard:1.0 docker --path /src
+
+# Dockerfiles uniquement (sans accès à Docker)
+docker run --rm -v "$PWD":/src:ro guard:1.0 docker --path /src --skip-runtime
+
+docker rm -f guard-demo
+```
+
+Résultat attendu sur `guard-demo` : `DKR-C01` conteneur privilégié (CRITICAL), `DKR-C08` socket Docker monté (CRITICAL), `DKR-C20` secret dans l'environnement (HIGH), `DKR-I01` tag `latest` (LOW).
+
+#### Tester Kubernetes
+
+Avec les ressources `demo` de l'étape b) :
+
+```bash
 docker run --rm --network kind $KUBE guard:1.0 k8s
 docker run --rm --network kind $KUBE guard:1.0 k8s --include-system
 
-# Tout : Docker + Kubernetes + fichiers du dépôt
+# Manifests et charts d'un dossier, sans cluster
+docker run --rm -v "$PWD":/src:ro guard:1.0 k8s --path /src --skip-cluster
+```
+
+Résultat attendu sur `demo` : `K8S-W01` conteneur privilégié (CRITICAL), `K8S-R01` liaison `cluster-admin` (CRITICAL), `K8S-W12` secret en clair (HIGH), `K8S-N02` NodePort PostgreSQL (HIGH), `K8S-N01` / `K8S-C03` pas de NetworkPolicy ni de Pod Security Admission (MEDIUM), `K8S-W13` `nginx:latest` (LOW).
+
+Avec `--include-system`, des alertes apparaissent aussi sur `kube-proxy` et `kindnet` (privileged, hostNetwork, hostPath) : c'est normal pour ces composants système, d'où leur exclusion par défaut.
+
+#### Tester Helm
+
+Prérequis : `helm` installé dans WSL.
+
+```bash
+# Une release volontairement vulnérable : conteneur privilégié + mot de passe passé en clair avec --set
+helm create /tmp/demo-chart
+helm upgrade --install vuln /tmp/demo-chart -n demo --create-namespace --kube-context kind-guard-test \
+  --set securityContext.privileged=true --set db.password=Sup3rS3cret
+
+# Releases installées + objets de chaque release
+docker run --rm --network kind $KUBE guard:1.0 helm
+
+# Analyse du chart seul, sans cluster
+docker run --rm -v /tmp/demo-chart:/src/demo-chart:ro guard:1.0 helm --path /src --skip-cluster
+
+helm uninstall vuln -n demo --kube-context kind-guard-test && rm -rf /tmp/demo-chart
+```
+
+Résultat attendu : `HLM-R02` inventaire de la release `vuln` (INFO), `HLM-R04` `db.password=****` (HIGH), `K8S-W01` sur `release demo/vuln Deployment/demo/vuln` (CRITICAL). Pour le chart seul : `HLM-C10` pas de `values.schema.json` (INFO).
+
+#### Tester Argo CD
+
+```bash
+# Installer Argo CD dans kind
+$K create namespace argocd
+$K apply -n argocd --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+$K -n argocd rollout status deploy/argocd-server --timeout=300s
+
+# 1. Installation par défaut
+docker run --rm --network kind $KUBE guard:1.0 argocd
+
+# 2. Dégrader volontairement la configuration, puis relancer
+$K -n argocd patch svc argocd-server -p '{"spec":{"type":"NodePort"}}'
+$K -n argocd patch cm argocd-cm --type merge -p '{"data":{"users.anonymous.enabled":"true","exec.enabled":"true"}}'
+$K -n argocd patch cm argocd-rbac-cm --type merge -p '{"data":{"policy.default":"role:admin"}}'
+docker run --rm --network kind $KUBE guard:1.0 argocd
+
+# Manifests GitOps d'un dossier, sans cluster
+docker run --rm -v "$PWD":/src:ro guard:1.0 argocd --path /src --skip-cluster
+
+$K delete namespace argocd
+```
+
+Résultat attendu :
+- installation par défaut : `ACD-V07` version (INFO), `ACD-C03` secret admin initial présent (HIGH), `ACD-C04` compte admin local (LOW), `ACD-P01` projet `default` sans restriction (HIGH), `ACD-E03` ClusterRole `*` sur `*` (MEDIUM) ;
+- après dégradation, en plus : `ACD-C06` `policy.default: role:admin` (CRITICAL), `ACD-C02` accès anonyme (HIGH), `ACD-E01` NodePort (HIGH), `ACD-C09` terminal web (MEDIUM).
+
+#### Tester tous les produits d'un coup
+
+```bash
+# Docker + Kubernetes + Helm + Argo CD, avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -285,11 +410,12 @@ docker run --rm --network kind --group-add "$GID" \
 docker run --rm --network kind -u "$(id -u):$(id -g)" --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src -v "$PWD":/out guard:1.0 all --path /src --json /out/rapport.json
+
+# Mode CI : fichiers uniquement, échec si HIGH ou plus
+docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH; echo "code=$?"
 ```
 
-Résultat attendu sur le namespace `demo` : conteneur privilégié (CRITICAL), liaison `cluster-admin` (CRITICAL), secret en clair (HIGH), NodePort PostgreSQL (HIGH), absence de NetworkPolicy et de Pod Security Admission (MEDIUM), `nginx:latest` (LOW)...
-
-Avec `--include-system`, des alertes apparaissent aussi sur `kube-proxy` et `kindnet` (privileged, hostNetwork, hostPath) : c'est normal pour ces composants système, d'où leur exclusion par défaut.
+Résultat attendu : un bloc par produit puis la **SYNTHÈSE GLOBALE** (une ligne par produit) ; le JSON contient un champ `product` par résultat.
 
 **d) Nettoyer**
 
@@ -316,12 +442,19 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `K8S-H` | Rendu Helm | `helm` absent ou échec de `helm template` (les objets rendus sont audités par les familles K8S)|
 | `HLM-C` | Charts Helm | dépendance HTTP ou non épinglée, sans `Chart.lock`, secret dans `values.yaml`, clé privée, format Helm 2, chart déprécié, `helm lint` |
 | `HLM-R` | Releases Helm | release en échec / bloquée, secret dans les valeurs, release ancienne, Tiller (Helm v2) ; objets installés audités avec les contrôles `K8S-*` |
+| `ACD-V` | Versions Argo CD | CVE-2022-24348, CVE-2022-29165, CVE-2023-40029, CVE-2024-31989, CVE-2025-55190, version non maintenue |
+| `ACD-C` | Configuration Argo CD | authentification désactivée, accès anonyme, admin initial, TLS, `policy.default`, secret SSO en clair, terminal web |
+| `ACD-E` | Exposition Argo CD | `argocd-server` en LoadBalancer / NodePort, Ingress sans TLS, ClusterRole `*` sur `*` |
+| `ACD-P` | Projets Argo CD | AppProject sans restriction, `sourceRepos: *`, destinations `*`, ressources cluster `*`, jetons sans expiration |
+| `ACD-A` | Applications Argo CD | projet `default`, dépôt HTTP, secret dans les valeurs Helm, `valueFiles` hors du dépôt, namespace système |
+| `ACD-S` | Dépôts / clusters Argo CD | TLS non vérifié, dépôt HTTP |
 | `K8S-C` | Cluster | version non supportée (< 1.35), Pod Security Admission absent, namespace `default` utilisé |
 
 ```powershell
 docker run --rm guard:1.0 docker --list-checks
 docker run --rm guard:1.0 kubernetes --list-checks
 docker run --rm guard:1.0 helm --list-checks
+docker run --rm guard:1.0 argocd --list-checks
 ```
 
 ## Structure du dépôt
@@ -333,7 +466,8 @@ guard/
 ├── scripts/
 │   ├── docker.py       # scanner Docker (91 contrôles)
 │   ├── kubernetes.py   # scanner Kubernetes (43 contrôles)
-│   └── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
+│   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
+│   └── argocd.py       # scanner Argo CD (40 contrôles)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -355,6 +489,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Docker (`scripts/docker.py`)
 - [x] Scanner Kubernetes (`scripts/kubernetes.py`)
 - [x] Scanner Helm : charts, releases et objets installés (`scripts/helm.py`)
+- [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
-- [ ] Scanners suivants : Terraform, Ansible, ArgoCD, Vault, Prometheus, Grafana, ELK, SonarQube...
+- [ ] Scanners suivants : Terraform, Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
