@@ -1,0 +1,20 @@
+# Rapports d'audit (contiennent l'inventaire des images, conteneurs et vulnérabilités)
+rapport*.json
+*.sarif
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets et fichiers locaux
+.env
+.env.*
+!.env.example
+
+# Éditeurs / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
