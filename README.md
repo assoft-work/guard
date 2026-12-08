@@ -1,5 +1,32 @@
 # guard
 
+Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entreprise (Docker, Kubernetes...), packagé dans une seule image Docker non-root et lancé en une commande, en local comme en CI.
+
+## Sommaire
+
+- [Démarrage rapide](#démarrage-rapide)
+- [14 outils utilisés en entreprise](#14-outils-utilisés-en-entreprise-aujourdhui-devsecops)
+- [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
+- [Lancer avec Docker](#lancer-avec-docker)
+  - [Choisir les produits à tester](#choisir-les-produits-à-tester)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes)
+  - [Rapports, sévérités et codes retour](#5-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#6-tester-en-local-avec-kind-wsl--linux)
+- [Référence des contrôles](#référence-des-contrôles)
+- [Structure du dépôt](#structure-du-dépôt)
+- [Remarques](#remarques)
+- [Feuille de route](#feuille-de-route)
+
+## Démarrage rapide
+
+```powershell
+docker build --pull -t guard:1.0 .
+docker run --rm guard:1.0 list                                            # produits disponibles
+docker run --rm -v ${PWD}:/src:ro guard:1.0 all --path /src --files-only  # analyse des fichiers du dossier courant
+```
+
+Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les produits à tester](#choisir-les-produits-à-tester).
+
 ## 14 outils utilisés en entreprise aujourd'hui (DevSecOps)
 
 | # | Outil | Catégorie | Usage principal | Vulnérabilités courantes |
@@ -23,11 +50,46 @@
 
 | Outil | Script | Utilisation |
 |-------|--------|-------------|
-| Docker | [scripts/docker.py](scripts/docker.py) | 91 contrôles : Dockerfiles, démon, versions vulnérables (runc, Engine, containerd, noyau), conteneurs, images. Voir [Lancer avec Docker](#lancer-avec-docker). |
+| Docker | [scripts/docker.py](scripts/docker.py) | 91 contrôles : Dockerfiles, démon, versions vulnérables (runc, Engine, containerd, noyau), conteneurs, images. Voir [Scanner Docker](#3-scanner-docker). |
+| Kubernetes | [scripts/kubernetes.py](scripts/kubernetes.py) | 46 contrôles : workloads (privileged, root, hostPath, seccomp...), RBAC, réseau (NetworkPolicy, exposition, TLS), secrets, charts Helm, cluster (version, Pod Security Admission). Voir [Scanner Kubernetes](#4-scanner-kubernetes). |
 
 ## Lancer avec Docker
 
-Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile)). L'image tourne avec un utilisateur **non-root** (UID 10001) et n'a besoin d'aucune installation Python sur la machine.
+Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile)), qui contient aussi `kubectl` et `helm`. L'image tourne avec un utilisateur **non-root** (UID 10001) et n'a besoin d'aucune installation Python sur la machine.
+
+### Choisir les produits à tester
+
+| Syntaxe | Effet |
+|---------|-------|
+| `guard:1.0 docker [options]` | Scanner Docker seul, avec toutes ses options |
+| `guard:1.0 kubernetes [options]` (alias `k8s`) | Scanner Kubernetes seul, avec toutes ses options |
+| `guard:1.0 docker,kubernetes [options communes]` | Plusieurs produits, dans l'ordre donné |
+| `guard:1.0 all [options communes]` | **Tous les produits** |
+| `guard:1.0 list` | Liste des produits disponibles |
+| `guard:1.0 --help` | Aide générale |
+
+Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
+
+**Options communes** (plusieurs produits / `all`) : `--path` (répétable), `--files-only`, `--min-severity`, `--fail-on`, `--json`, `--no-color`.
+
+En mode plusieurs produits / `all` :
+- le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
+- `--files-only` force l'analyse des fichiers uniquement (CI) ;
+- une **synthèse globale** par produit est affichée à la fin, `--json` produit un **rapport fusionné** (champ `product`), et le code retour est 1 si `--fail-on` est atteint sur au moins un produit, 2 en cas d'erreur ou si aucun produit n'a pu être analysé.
+
+Exemple – tout tester d'un coup (PowerShell) :
+
+```powershell
+docker run --rm --group-add $GID -v /var/run/docker.sock:/var/run/docker.sock `
+  -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config `
+  -v ${PWD}:/src:ro guard:1.0 all --path /src
+```
+
+Exemple – CI, fichiers uniquement, échec si HIGH ou plus :
+
+```powershell
+docker run --rm -v ${PWD}:/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
+```
 
 ### 1. Construire l'image
 
@@ -49,24 +111,219 @@ $GID = docker run --rm --entrypoint stat -v /var/run/docker.sock:/var/run/docker
 GID=$(docker run --rm --entrypoint stat -v /var/run/docker.sock:/var/run/docker.sock guard:1.0 -c %g /var/run/docker.sock)
 ```
 
-### 3. Lancer l'audit
+### 3. Scanner Docker
 
 Les commandes ci-dessous sont en PowerShell. Sous Linux/macOS, remplacer `${PWD}` par `"$PWD"` et `$GID` par `"$GID"`.
 
 | Objectif | Commande |
 |----------|----------|
-| Audit runtime (démon, versions, conteneurs, images) | `docker run --rm --group-add $GID -v /var/run/docker.sock:/var/run/docker.sock guard:1.0` |
-| Audit complet (runtime + Dockerfiles du dossier courant) | `docker run --rm --group-add $GID -v /var/run/docker.sock:/var/run/docker.sock -v ${PWD}:/src:ro guard:1.0 --path /src` |
-| Dockerfiles uniquement (CI, sans accès à Docker) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 --path /src --skip-runtime` |
+| Audit runtime (démon, versions, conteneurs, images) | `docker run --rm --group-add $GID -v /var/run/docker.sock:/var/run/docker.sock guard:1.0 docker` |
+| Audit complet (runtime + Dockerfiles du dossier courant) | `docker run --rm --group-add $GID -v /var/run/docker.sock:/var/run/docker.sock -v ${PWD}:/src:ro guard:1.0 docker --path /src` |
+| Dockerfiles uniquement (CI, sans accès à Docker) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 docker --path /src --skip-runtime` |
 | Uniquement HIGH et CRITICAL | ajouter `--min-severity HIGH` |
 | Une seule image | ajouter `--image nginx:1.27` |
-| Rapport JSON dans le dossier courant | `docker run --rm --group-add $GID -v /var/run/docker.sock:/var/run/docker.sock -v ${PWD}:/out guard:1.0 --json /out/rapport.json` |
+| Rapport JSON dans le dossier courant | `docker run --rm --group-add $GID -v /var/run/docker.sock:/var/run/docker.sock -v ${PWD}:/out guard:1.0 docker --json /out/rapport.json` |
 | Échec (code 1) si HIGH ou plus (CI) | ajouter `--fail-on HIGH` |
-| Liste des contrôles | `docker run --rm guard:1.0 --list-checks` |
+| Liste des contrôles | `docker run --rm guard:1.0 docker --list-checks` |
 
-### Remarques
+### 4. Scanner Kubernetes
+
+Deux sources, combinables :
+- **Manifests et charts Helm** d'un dossier (`--path`) : fichiers YAML (multi-documents, `List`) et charts rendus avec `helm template`. Aucun cluster requis.
+- **Cluster** : via `kubectl` et le kubeconfig monté dans le conteneur. Les namespaces `kube-system`, `kube-public` et `kube-node-lease` sont exclus par défaut (`--include-system` pour les inclure).
+
+| Objectif | Commande |
+|----------|----------|
+| Manifests + charts uniquement (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 kubernetes --path /src --skip-cluster` |
+| Cluster du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 kubernetes` |
+| Cluster précis + manifests | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 kubernetes --context mon-cluster --path /src` |
+| Inclure les namespaces système | ajouter `--include-system` |
+| Liste des contrôles | `docker run --rm guard:1.0 kubernetes --list-checks` |
+
+Les options `--min-severity`, `--fail-on` et `--json` fonctionnent comme pour le scanner Docker.
+
+### 5. Rapports, sévérités et codes retour
+
+**Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
+
+**Lecture d'un résultat** :
+
+```
+[CRITICAL] K8S-W01 cluster Deployment/demo/api [api]: Conteneur privilégié (privileged: true)
+           ↳ détail (valeur trouvée)
+           ✔ correction recommandée
+```
+
+`K8S-W01` est l'identifiant du contrôle (voir [Référence des contrôles](#référence-des-contrôles)), suivi de la source (`cluster`, chemin du fichier ou du chart), de l'objet concerné et du titre.
+
+**Rapport JSON** (`--json FICHIER`) : une liste de résultats, avec en plus le champ `product` en mode plusieurs produits / `all`.
+
+```json
+{
+  "id": "K8S-W01",
+  "severity": "CRITICAL",
+  "category": "workload",
+  "target": "cluster Deployment/demo/api [api]",
+  "title": "Conteneur privilégié (privileged: true)",
+  "detail": "",
+  "remediation": "Retirer privileged et n'ajouter que les capabilities nécessaires.",
+  "product": "kubernetes"
+}
+```
+
+Le conteneur tourne en UID 10001 : pour écrire le rapport dans un dossier monté sous Linux/WSL, ajouter `-u "$(id -u):$(id -g)"` à `docker run`.
+
+**Codes retour** :
+
+| Code | Signification |
+|------|---------------|
+| `0` | Analyse terminée, seuil `--fail-on` non atteint (ou option absente) |
+| `1` | Au moins un problème de sévérité ≥ `--fail-on` |
+| `2` | Erreur : produit inconnu, Docker/cluster injoignable, rapport non écrit, aucun produit analysable |
+
+Exemple de job CI (bloquant à partir de HIGH) :
+
+```bash
+docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
+```
+
+### 6. Tester en local avec kind (WSL / Linux)
+
+[kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
+
+**a) Créer le cluster et un kubeconfig utilisable depuis le conteneur guard**
+
+```bash
+kind create cluster --name guard-test
+# --internal : adresse du serveur joignable depuis le réseau Docker "kind" (et non 127.0.0.1)
+kind get kubeconfig --name guard-test --internal > ~/kind-guard-test.yaml
+```
+
+**b) Déployer des ressources volontairement vulnérables**
+
+Enregistrer ce contenu dans `~/demo.yaml` (avec un éditeur, pour éviter les problèmes de copier-coller de heredoc), puis `kubectl apply --context kind-guard-test -f ~/demo.yaml` :
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata: {name: demo}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api, namespace: demo}
+spec:
+  selector: {matchLabels: {app: api}}
+  template:
+    metadata: {labels: {app: api}}
+    spec:
+      containers:
+        - name: api
+          image: nginx:latest                 # K8S-W13
+          securityContext: {privileged: true} # K8S-W01
+          env:
+            - {name: DB_PASSWORD, value: "s3cr3t"}  # K8S-W12
+---
+apiVersion: v1
+kind: Service
+metadata: {name: db, namespace: demo}
+spec:
+  type: NodePort                              # K8S-N02 (port sensible)
+  selector: {app: db}
+  ports: [{port: 5432}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: demo-admin}                  # K8S-R01, K8S-R07
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects: [{kind: ServiceAccount, name: default, namespace: demo}]
+```
+
+**c) Lancer les scans**
+
+```bash
+cd /chemin/vers/guard
+docker build -t guard:1.0 .
+GID=$(stat -c %g /var/run/docker.sock)   # 1001 sous WSL Ubuntu, 0 sur Docker Desktop
+KUBE="-v $HOME/kind-guard-test.yaml:/kube/config:ro -e KUBECONFIG=/kube/config"   # sans guillemets à l'usage
+
+# Kubernetes seul (--network kind : même réseau Docker que le cluster)
+docker run --rm --network kind $KUBE guard:1.0 k8s
+docker run --rm --network kind $KUBE guard:1.0 k8s --include-system
+
+# Tout : Docker + Kubernetes + fichiers du dépôt
+docker run --rm --network kind --group-add "$GID" \
+  -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
+  -v "$PWD":/src:ro guard:1.0 all --path /src
+
+# Rapport JSON fusionné dans le dossier courant
+docker run --rm --network kind -u "$(id -u):$(id -g)" --group-add "$GID" \
+  -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
+  -v "$PWD":/src -v "$PWD":/out guard:1.0 all --path /src --json /out/rapport.json
+```
+
+Résultat attendu sur le namespace `demo` : conteneur privilégié (CRITICAL), liaison `cluster-admin` (CRITICAL), secret en clair (HIGH), NodePort PostgreSQL (HIGH), absence de NetworkPolicy et de Pod Security Admission (MEDIUM), `nginx:latest` (LOW)...
+
+Avec `--include-system`, des alertes apparaissent aussi sur `kube-proxy` et `kindnet` (privileged, hostNetwork, hostPath) : c'est normal pour ces composants système, d'où leur exclusion par défaut.
+
+**d) Nettoyer**
+
+```bash
+rm -f rapport*.json
+kind delete cluster --name guard-test && rm ~/kind-guard-test.yaml ~/demo.yaml
+```
+
+## Référence des contrôles
+
+Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste complète (sévérité, titre, correction) s'affiche avec `--list-checks`.
+
+| Préfixe | Famille | Exemples |
+|---------|---------|----------|
+| `DKR-F` | Dockerfiles | `USER` root, secrets dans `ENV`/`ARG`/`RUN`, `curl \| sh`, image de base `latest` ou en fin de vie |
+| `DKR-D` | Démon Docker | API TCP sans TLS, socket accessible à tous, `userns-remap`, `live-restore`, ICC, registres HTTP |
+| `DKR-V` | Versions / CVE | runc (CVE-2019-5736, CVE-2024-21626), Engine (CVE-2024-41110), containerd, noyau (Dirty Pipe) |
+| `DKR-C` | Conteneurs | `--privileged`, `docker.sock` monté, réseau/PID de l'hôte, capabilities, limites |
+| `DKR-I` | Images | tag `latest`, image en fin de vie, utilisateur root, secrets dans l'historique |
+| `K8S-W` | Workloads | privileged, root, hostPath, hostNetwork, seccomp, secrets en variables, limites |
+| `K8S-R` | RBAC | `cluster-admin`, jokers `*`, accès aux secrets, `exec`, escalade, ServiceAccount `default` |
+| `K8S-N` | Réseau | namespace sans NetworkPolicy, NodePort/LoadBalancer, Ingress sans TLS |
+| `K8S-S` | Secrets | Secret versionné dans un manifest, secret dans une ConfigMap, clé privée dans un YAML |
+| `K8S-H` | Helm | secret en clair dans `values.yaml`, dépendance via dépôt HTTP ou non épinglée |
+| `K8S-C` | Cluster | version non supportée (< 1.35), Pod Security Admission absent, namespace `default` utilisé |
+
+```powershell
+docker run --rm guard:1.0 docker --list-checks
+docker run --rm guard:1.0 kubernetes --list-checks
+```
+
+## Structure du dépôt
+
+```
+guard/
+├── Dockerfile          # image multi-étapes : python:3.12-slim + docker CLI + kubectl + helm, utilisateur 10001
+├── entrypoint.py       # choix du/des produit(s), mode all, synthèse globale, JSON fusionné
+├── scripts/
+│   ├── docker.py       # scanner Docker (91 contrôles)
+│   └── kubernetes.py   # scanner Kubernetes (46 contrôles)
+├── .dockerignore
+└── .gitignore          # rapport*.json, __pycache__, .env...
+```
+
+Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `ID -> sévérité, catégorie, titre, correction`, options `--path`, `--min-severity`, `--fail-on`, `--json`, `--list-checks`, `--no-color`), puis le déclarer dans `PRODUCTS` de [entrypoint.py](entrypoint.py).
+
+## Remarques
 
 - **Git Bash (Windows)** : préfixer les commandes par `MSYS_NO_PATHCONV=1`, sinon le chemin `/var/run/docker.sock` est réécrit.
 - **Docker rootless** : le socket est `$XDG_RUNTIME_DIR/docker.sock` ; le monter à la place de `/var/run/docker.sock` (à gauche du `:`).
-- **Rapport JSON « permission refusée »** : un ancien `rapport.json` créé en root ne peut pas être écrasé par l'utilisateur non-root ; le supprimer avant de relancer.
+- **Rapport JSON « permission refusée »** : le conteneur tourne en UID 10001 et doit pouvoir écrire dans le dossier monté. Sous Linux/WSL, ajouter `-u "$(id -u):$(id -g)"` à `docker run` (garder `--group-add` pour `docker.sock`). Un ancien `rapport.json` créé en root doit aussi être supprimé avant de relancer.
 - Monter `docker.sock` donne l'équivalent d'un accès root à l'hôte : ne lancer `guard` que sur des machines de confiance. Le mode `--skip-runtime` n'en a pas besoin.
+- **Kubernetes – accès au cluster depuis le conteneur** : l'adresse du serveur dans le kubeconfig doit être joignable depuis le conteneur. Une adresse `127.0.0.1` / `localhost` (kind, minikube...) ne l'est pas : utiliser `--network host` sous Linux, ou l'adresse `host.docker.internal`.
+- **Kubernetes – clusters cloud** (EKS, GKE, AKS) : les plugins d'authentification (`aws`, `gke-gcloud-auth-plugin`, `kubelogin`) ne sont pas dans l'image ; utiliser un kubeconfig à base de jeton de ServiceAccount en lecture seule.
+- **Kubernetes – droits nécessaires** : lecture seule (`get`/`list`) sur les ressources auditées ; le rôle `view` ne suffit pas pour le RBAC, prévoir un ClusterRole dédié en lecture.
+
+## Feuille de route
+
+- [x] Scanner Docker (`scripts/docker.py`)
+- [x] Scanner Kubernetes et charts Helm (`scripts/kubernetes.py`)
+- [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
+- [ ] Chart Helm pour déployer guard dans un cluster (Job / CronJob, ServiceAccount en lecture seule, sans `docker.sock`)
+- [ ] Scanners suivants : Terraform, Ansible, ArgoCD, Vault, Prometheus, Grafana, ELK, SonarQube...
