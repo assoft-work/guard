@@ -8,13 +8,13 @@ Usage :
   guard all [options communes]                tous les produits
   guard list                                  liste des produits disponibles
 
-Produits : docker, kubernetes (alias k8s), helm.
+Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
   --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts) – répétable
   --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
-  --include-system      kubernetes / helm : inclure les namespaces système
+  --include-system      kubernetes / helm / argocd : inclure les namespaces système
   --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
   --fail-on NIV         code retour 1 si un problème >= NIV est trouvé
   --json FICHIER        rapport JSON fusionné (champ "product" ajouté)
@@ -42,8 +42,10 @@ PRODUCTS = {
                    "label": "Kubernetes (manifests, charts Helm rendus, cluster)"},
     "helm": {"script": "helm.py", "skip_live": "--skip-cluster", "cluster": True,
              "label": "Helm (charts, releases installées et leurs objets)"},
+    "argocd": {"script": "argocd.py", "skip_live": "--skip-cluster", "cluster": True,
+               "label": "Argo CD (installation, projets, applications, dépôts)"},
 }
-ALIASES = {"k8s": "kubernetes"}
+ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
