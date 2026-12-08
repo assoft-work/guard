@@ -944,11 +944,13 @@ def main() -> int:
         try:
             with open(args.json, "w", encoding="utf-8") as fh:
                 json.dump([asdict(f) for f in report.findings], fh, indent=2, ensure_ascii=False)
-            print(f"\nRapport JSON écrit dans {args.json}")
+            if not os.environ.get("GUARD_MULTI"):  # en mode multi-produits, guard fusionne les rapports
+                print(f"\nRapport JSON écrit dans {args.json}")
         except PermissionError:
             print(f"\nErreur : écriture impossible dans {args.json} (permission refusée).\n"
-                  "Le fichier existe peut-être déjà avec un autre propriétaire (ex. créé en root) : "
-                  "supprimez-le ou choisissez un autre nom.", file=sys.stderr)
+                  "Le conteneur tourne en UID 10001 : le dossier monté doit lui être accessible en écriture.\n"
+                  "  - Linux/WSL : ajouter  -u \"$(id -u):$(id -g)\"  à docker run (+ --group-add pour docker.sock)\n"
+                  "  - ou supprimer un ancien fichier créé par un autre utilisateur (ex. root).", file=sys.stderr)
             return 2
 
     if args.fail_on and any(SEV_RANK[f.severity] >= SEV_RANK[args.fail_on] for f in report.findings):
