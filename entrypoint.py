@@ -8,12 +8,13 @@ Usage :
   guard all [options communes]                tous les produits
   guard list                                  liste des produits disponibles
 
-Produits : docker, kubernetes (alias k8s).
+Produits : docker, kubernetes (alias k8s), helm.
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
   --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts) – répétable
   --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
+  --include-system      kubernetes / helm : inclure les namespaces système
   --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
   --fail-on NIV         code retour 1 si un problème >= NIV est trouvé
   --json FICHIER        rapport JSON fusionné (champ "product" ajouté)
@@ -37,8 +38,10 @@ SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts")
 PRODUCTS = {
     "docker": {"script": "docker.py", "skip_live": "--skip-runtime",
                "label": "Docker (Dockerfiles, démon, conteneurs, images)"},
-    "kubernetes": {"script": "kubernetes.py", "skip_live": "--skip-cluster",
-                   "label": "Kubernetes (manifests, charts Helm, cluster)"},
+    "kubernetes": {"script": "kubernetes.py", "skip_live": "--skip-cluster", "cluster": True,
+                   "label": "Kubernetes (manifests, charts Helm rendus, cluster)"},
+    "helm": {"script": "helm.py", "skip_live": "--skip-cluster", "cluster": True,
+             "label": "Helm (charts, releases installées et leurs objets)"},
 }
 ALIASES = {"k8s": "kubernetes"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
@@ -68,7 +71,7 @@ def live_available(product: str) -> bool:
             p = subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"],
                                capture_output=True, text=True, timeout=15)
             return p.returncode == 0 and bool(p.stdout.strip())
-        if product == "kubernetes":
+        if PRODUCTS[product].get("cluster"):
             if not shutil.which("kubectl"):
                 return False
             if os.environ.get("KUBERNETES_SERVICE_HOST"):  # exécution dans un pod
@@ -85,6 +88,8 @@ def run_many(products: list[str], argv: list[str]) -> int:
                                  description="Lance plusieurs scanners guard avec des options communes.")
     ap.add_argument("--path", action="append", default=[])
     ap.add_argument("--files-only", action="store_true")
+    ap.add_argument("--include-system", action="store_true",
+                    help="Kubernetes / Helm : inclure kube-system, kube-public, kube-node-lease")
     ap.add_argument("--min-severity", default="LOW", choices=SEVERITIES)
     ap.add_argument("--fail-on", choices=SEVERITIES)
     ap.add_argument("--json", metavar="FICHIER")
@@ -111,6 +116,8 @@ def run_many(products: list[str], argv: list[str]) -> int:
             cmd.append(info["skip_live"])
             print(f"[i] {'Fichiers uniquement (--files-only)' if opts.files_only else 'Démon/cluster injoignable : fichiers uniquement'}",
                   flush=True)
+        if opts.include_system and info.get("cluster"):
+            cmd.append("--include-system")
         if opts.fail_on:
             cmd += ["--fail-on", opts.fail_on]
         if opts.no_color:

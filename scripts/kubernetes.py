@@ -9,7 +9,8 @@ Familles de contrôles (liste détaillée : python kubernetes.py --list-checks) 
                          pods/exec, accès anonyme, ServiceAccount default...
   K8S-N  Réseau        : namespaces sans NetworkPolicy, NodePort/LoadBalancer, Ingress sans TLS
   K8S-S  Secrets       : Secret versionné dans un manifest, ConfigMap avec secret, clés privées
-  K8S-H  Helm          : secrets dans values.yaml, dépôts HTTP, dépendances non épinglées
+  K8S-H  Helm          : rendu des charts (helm template) pour auditer les objets générés.
+                         Contrôles propres à Helm (chart, releases, Tiller) : scripts/helm.py
   K8S-C  Cluster       : version, Pod Security Admission, workloads dans default
 
 Sources analysées :
@@ -127,10 +128,6 @@ CATALOG: dict[str, tuple[str, str, str, str]] = {
     # ---- Helm ------------------------------------------------------------
     "K8S-H01": ("INFO", "helm", "helm non installé : charts ignorés", "Installer helm."),
     "K8S-H02": ("INFO", "helm", "Échec du rendu du chart (helm template)", "Vérifier le chart et ses dépendances."),
-    "K8S-H03": ("MEDIUM", "helm", "Dépendance de chart via un dépôt HTTP", "Utiliser un dépôt HTTPS ou OCI."),
-    "K8S-H04": ("LOW", "helm", "Version de dépendance non épinglée", "Épingler une version exacte."),
-    "K8S-H05": ("HIGH", "helm", "Secret en clair dans values.yaml",
-                "Laisser la valeur vide et l'injecter au déploiement (--set, secret externe)."),
     # ---- Cluster ---------------------------------------------------------
     "K8S-C01": ("INFO", "cluster", "Version du cluster", "Maintenir Kubernetes à jour."),
     "K8S-C02": ("MEDIUM", "cluster", "Version de Kubernetes ancienne (probablement plus maintenue)",
@@ -143,6 +140,9 @@ CATALOG: dict[str, tuple[str, str, str, str]] = {
 }
 
 SECRET_KEY = re.compile(r"(PASS(WORD|WD)?|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)", re.I)
+# Clés qui désignent une référence vers un secret, pas sa valeur (existingSecret, secretName, passwordKey...)
+SECRET_REF_KEY = re.compile(r"(^existing|(name|ref|file|path|enabled|length|ttl|type|mode|policy|annotations)$"
+                            r"|(password|token|secret)_?key$|secret_?key_?(name|ref)$)", re.I)
 PRIVATE_MATERIAL = re.compile(
     r"-----BEGIN ([A-Z ]+ )?PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{36}\b"
     r"|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bglpat-[A-Za-z0-9_-]{20}\b")
@@ -205,6 +205,8 @@ def is_secret_value(key: str, value) -> bool:
         return False
     value = str(value).strip()
     if not value or key.upper().endswith("_FILE") or value.startswith(("$", "{{")):
+        return False
+    if SECRET_REF_KEY.search(key) and not re.search(r"(secret_?key|api_?key|private_?key|access_?key)$", key, re.I):
         return False
     return bool(SECRET_KEY.search(key))
 
@@ -401,8 +403,31 @@ def is_builtin_binding(obj: dict) -> bool:
         str(s.get("name", "")).startswith("system:") for s in subjects)
 
 
+IGNORE_ANNOTATION = "guard/ignore"
+
+
+def ignored_ids(obj: dict) -> set[str]:
+    """Contrôles exemptés sur un objet : annotation guard/ignore: "K8S-R03,K8S-W15" (à justifier)."""
+    value = ((obj.get("metadata") or {}).get("annotations") or {}).get(IGNORE_ANNOTATION) or ""
+    return {c.strip().upper() for c in str(value).split(",") if c.strip()}
+
+
+class FilteredReport:
+    """Vue d'un rapport qui ignore les contrôles exemptés par annotation."""
+
+    def __init__(self, report: Report, ignored: set[str]):
+        self.report, self.ignored = report, ignored
+
+    def add(self, cid: str, *args, **kwargs) -> None:
+        if cid not in self.ignored:
+            self.report.add(cid, *args, **kwargs)
+
+
 def check_object(report: Report, obj: dict, where: str, source: str) -> None:
     """source : 'file', 'helm' ou 'cluster'."""
+    ignored = ignored_ids(obj)
+    if ignored:
+        report = FilteredReport(report, ignored)
     kind = obj.get("kind")
     if kind in WORKLOAD_KINDS:
         check_workload(report, obj, where)
@@ -439,7 +464,8 @@ def check_object(report: Report, obj: dict, where: str, source: str) -> None:
 
 def check_netpol_coverage(report: Report, objects: list[tuple[dict, str]]) -> None:
     """Signale les namespaces déclarés (fichiers) ou existants (cluster) sans aucune NetworkPolicy."""
-    namespaces = {meta(o)[2]: where for o, where in objects if o.get("kind") == "Namespace"}
+    namespaces = {meta(o)[2]: where for o, where in objects
+                  if o.get("kind") == "Namespace" and "K8S-N01" not in ignored_ids(o)}
     covered = {meta(o)[1] for o, _ in objects if o.get("kind") == "NetworkPolicy"}
     for ns in sorted(set(namespaces) - covered - SYSTEM_NAMESPACES):
         report.add("K8S-N01", f"{namespaces[ns]} Namespace/{ns}")
@@ -493,40 +519,9 @@ def scan_raw_secrets(report: Report, path: str, shown: str) -> None:
         pass
 
 
-def walk_values(report: Report, node, path: str, target: str) -> None:
-    if isinstance(node, dict):
-        for k, v in node.items():
-            p = f"{path}.{k}" if path else str(k)
-            if isinstance(v, (dict, list)):
-                walk_values(report, v, p, target)
-            elif is_secret_value(str(k), v):
-                report.add("K8S-H05", target, f"{p}=****")
-    elif isinstance(node, list):
-        for i, v in enumerate(node):
-            walk_values(report, v, f"{path}[{i}]", target)
-
-
 def check_chart(report: Report, chart_dir: str, root: str) -> list[tuple[dict, str]]:
+    """Rend le chart et audite les objets Kubernetes générés (le chart lui-même : scripts/helm.py)."""
     shown = rel(chart_dir, root) or "."
-    for name in ("Chart.yaml", "values.yaml"):
-        scan_raw_secrets(report, os.path.join(chart_dir, name), f"{shown}/{name}")
-    try:
-        with open(os.path.join(chart_dir, "Chart.yaml"), encoding="utf-8") as fh:
-            chart = yaml.safe_load(fh) or {}
-        for dep in chart.get("dependencies") or []:
-            repo, ver = str(dep.get("repository") or ""), str(dep.get("version") or "")
-            if repo.startswith("http://"):
-                report.add("K8S-H03", f"{shown}/Chart.yaml", f"{dep.get('name')} : {repo}")
-            if not ver or re.search(r"[\^~*xX><|]", ver):
-                report.add("K8S-H04", f"{shown}/Chart.yaml", f"{dep.get('name')} : '{ver or 'aucune'}'")
-    except (OSError, yaml.YAMLError):
-        pass
-    try:
-        with open(os.path.join(chart_dir, "values.yaml"), encoding="utf-8") as fh:
-            walk_values(report, yaml.safe_load(fh) or {}, "", f"{shown}/values.yaml")
-    except (OSError, yaml.YAMLError):
-        pass
-
     if not shutil.which("helm"):
         report.add("K8S-H01", shown)
         return []
