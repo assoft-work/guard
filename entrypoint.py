@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""
+guard – point d'entrée : choisit le ou les scanners à lancer.
+
+Usage :
+  guard <produit> [options du scanner]        un seul produit, toutes ses options
+  guard <p1>,<p2> [options communes]          plusieurs produits
+  guard all [options communes]                tous les produits
+  guard list                                  liste des produits disponibles
+
+Produits : docker, kubernetes (alias k8s).
+Sans produit, le scanner docker est lancé (compatibilité).
+
+Options communes (plusieurs produits / all) :
+  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts) – répétable
+  --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
+  --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
+  --fail-on NIV         code retour 1 si un problème >= NIV est trouvé
+  --json FICHIER        rapport JSON fusionné (champ "product" ajouté)
+  --no-color
+
+Le démon Docker et le cluster Kubernetes sont audités automatiquement s'ils sont
+joignables ; sinon seuls les fichiers (--path) sont analysés pour ce produit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts")
+PRODUCTS = {
+    "docker": {"script": "docker.py", "skip_live": "--skip-runtime",
+               "label": "Docker (Dockerfiles, démon, conteneurs, images)"},
+    "kubernetes": {"script": "kubernetes.py", "skip_live": "--skip-cluster",
+                   "label": "Kubernetes (manifests, charts Helm, cluster)"},
+}
+ALIASES = {"k8s": "kubernetes"}
+SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
+
+
+def resolve(name: str) -> str | None:
+    name = name.strip().lower()
+    name = ALIASES.get(name, name)
+    return name if name in PRODUCTS else None
+
+
+def run_single(product: str, args: list[str]) -> None:
+    """Un seul produit : on passe la main au script avec toutes ses options."""
+    import runpy
+    script = os.path.join(SCRIPTS, PRODUCTS[product]["script"])
+    sys.path.insert(0, SCRIPTS)
+    sys.argv = [script, *args]
+    runpy.run_path(script, run_name="__main__")
+
+
+def live_available(product: str) -> bool:
+    """Le démon Docker / le cluster sont-ils joignables ?"""
+    try:
+        if product == "docker":
+            if not shutil.which("docker"):
+                return False
+            p = subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"],
+                               capture_output=True, text=True, timeout=15)
+            return p.returncode == 0 and bool(p.stdout.strip())
+        if product == "kubernetes":
+            if not shutil.which("kubectl"):
+                return False
+            if os.environ.get("KUBERNETES_SERVICE_HOST"):  # exécution dans un pod
+                return True
+            p = subprocess.run(["kubectl", "config", "current-context"], capture_output=True, text=True, timeout=15)
+            return p.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return False
+
+
+def run_many(products: list[str], argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="guard " + ",".join(products), add_help=True,
+                                 description="Lance plusieurs scanners guard avec des options communes.")
+    ap.add_argument("--path", action="append", default=[])
+    ap.add_argument("--files-only", action="store_true")
+    ap.add_argument("--min-severity", default="LOW", choices=SEVERITIES)
+    ap.add_argument("--fail-on", choices=SEVERITIES)
+    ap.add_argument("--json", metavar="FICHIER")
+    ap.add_argument("--no-color", action="store_true")
+    opts = ap.parse_args(argv)
+
+    merged, summary, exit_code = [], [], 0
+    tmpdir = tempfile.mkdtemp(prefix="guard-")
+    for product in products:
+        info = PRODUCTS[product]
+        print(f"\n{'#' * 70}\n# {info['label']}\n{'#' * 70}", flush=True)
+
+        live = not opts.files_only and live_available(product)
+        if not live and not opts.path:
+            reason = "--files-only" if opts.files_only else "démon/cluster injoignable"
+            print(f"[!] Ignoré : {reason} et aucun --path fourni.", flush=True)
+            summary.append((product, "ignoré", None))
+            continue
+
+        cmd = [sys.executable, os.path.join(SCRIPTS, info["script"]), "--min-severity", opts.min_severity]
+        for p in opts.path:
+            cmd += ["--path", p]
+        if not live:
+            cmd.append(info["skip_live"])
+            print(f"[i] {'Fichiers uniquement (--files-only)' if opts.files_only else 'Démon/cluster injoignable : fichiers uniquement'}",
+                  flush=True)
+        if opts.fail_on:
+            cmd += ["--fail-on", opts.fail_on]
+        if opts.no_color:
+            cmd.append("--no-color")
+        out_json = os.path.join(tmpdir, f"{product}.json")
+        cmd += ["--json", out_json]
+
+        rc = subprocess.run(cmd, env={**os.environ, "PYTHONPATH": SCRIPTS, "GUARD_MULTI": "1"}).returncode
+        findings = []
+        if os.path.exists(out_json):
+            with open(out_json, encoding="utf-8") as fh:
+                findings = json.load(fh)
+            for f in findings:
+                f["product"] = product
+            merged += findings
+        status = {0: "ok", 1: "seuil --fail-on atteint"}.get(rc, f"erreur (code {rc})")
+        summary.append((product, status, findings))
+        exit_code = max(exit_code, rc)
+
+    # ---- Synthèse globale ---------------------------------------------------
+    print(f"\n{'=' * 70}\nSYNTHÈSE GLOBALE\n{'=' * 70}")
+    print(f"  {'Produit':<12} {'CRIT':>5} {'HIGH':>5} {'MED':>5} {'LOW':>5} {'INFO':>5}  Statut")
+    for product, status, findings in summary:
+        if findings is None:
+            print(f"  {product:<12} {'-':>5} {'-':>5} {'-':>5} {'-':>5} {'-':>5}  {status}")
+            continue
+        c = {s: sum(1 for f in findings if f["severity"] == s) for s in SEVERITIES}
+        print(f"  {product:<12} {c['CRITICAL']:>5} {c['HIGH']:>5} {c['MEDIUM']:>5} {c['LOW']:>5} {c['INFO']:>5}  {status}")
+
+    if opts.json:
+        try:
+            with open(opts.json, "w", encoding="utf-8") as fh:
+                json.dump(merged, fh, indent=2, ensure_ascii=False)
+            print(f"\nRapport JSON fusionné écrit dans {opts.json}")
+        except PermissionError:
+            print(f"\nErreur : écriture impossible dans {opts.json} (permission refusée).\n"
+                  "Le conteneur tourne en UID 10001 : le dossier monté doit lui être accessible en écriture.\n"
+                  "  - Linux/WSL : ajouter  -u \"$(id -u):$(id -g)\"  à docker run (+ --group-add pour docker.sock)\n"
+                  "  - ou supprimer un ancien fichier créé par un autre utilisateur (ex. root).", file=sys.stderr)
+            exit_code = max(exit_code, 2)
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    if all(findings is None for _, _, findings in summary):
+        print("\nErreur : aucun produit n'a pu être analysé (monter docker.sock / un kubeconfig, ou fournir --path).",
+              file=sys.stderr)
+        return 2
+    return exit_code
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    if args and args[0] == "list":
+        for name, info in PRODUCTS.items():
+            print(f"  {name:<12} {info['label']}")
+        return 0
+
+    if not args or args[0].startswith("-"):
+        run_single("docker", args)  # compatibilité : docker par défaut
+        return 0
+
+    selector, rest = args[0], args[1:]
+    if selector.lower() == "all":
+        products = list(PRODUCTS)
+    else:
+        products, unknown = [], []
+        for name in selector.split(","):
+            p = resolve(name)
+            (products if p else unknown).append(p or name)
+        if unknown:
+            print(f"Erreur : produit(s) inconnu(s) : {', '.join(unknown)}. "
+                  f"Disponibles : {', '.join(PRODUCTS)}, all.", file=sys.stderr)
+            return 2
+        products = list(dict.fromkeys(products))
+
+    if len(products) == 1 and selector.lower() != "all":
+        run_single(products[0], rest)
+        return 0
+    return run_many(products, rest)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
