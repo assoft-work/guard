@@ -8,11 +8,13 @@ Usage :
   guard all [options communes]                tous les produits
   guard list                                  liste des produits disponibles
 
-Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo), terraform (alias tf).
+Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo), terraform (alias tf),
+           jenkins (alias jnk).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
-  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform) – répétable
+  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform,
+                        Jenkinsfile et configuration Jenkins) – répétable
   --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
   --include-system      kubernetes / helm / argocd : inclure les namespaces système
   --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
@@ -22,7 +24,7 @@ Options communes (plusieurs produits / all) :
 
 Le démon Docker et le cluster Kubernetes sont audités automatiquement s'ils sont
 joignables ; sinon seuls les fichiers (--path) sont analysés pour ce produit.
-Terraform n'analyse que des fichiers : il est ignoré sans --path.
+Terraform et Jenkins n'analysent que des fichiers : ils sont ignorés sans --path.
 """
 
 from __future__ import annotations
@@ -47,8 +49,11 @@ PRODUCTS = {
                "label": "Argo CD (installation, projets, applications, dépôts)"},
     "terraform": {"script": "terraform.py", "skip_live": None,
                   "label": "Terraform (code IaC, variables, état, plans JSON)"},
+    "jenkins": {"script": "jenkins.py", "skip_live": None,
+                "label": "Jenkins (Jenkinsfile, configuration JCasC, plugins, version)"},
 }
-ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform"}
+ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
+           "jnk": "jenkins", "jenkinsfile": "jenkins"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
