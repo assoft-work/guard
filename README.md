@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform)
-  - [Rapports, sévérités et codes retour](#8-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#9-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner CircleCI](#8-scanner-circleci)
+  - [Rapports, sévérités et codes retour](#9-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#10-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [CircleCI](#tester-circleci) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -56,6 +56,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Helm | [scripts/helm.py](scripts/helm.py) | 17 contrôles : charts (dépendances, secrets dans `values.yaml`, clés privées, format Helm 2, lint), releases installées (échec, valeurs sensibles, ancienneté, Tiller) **et objets installés par chaque release** (contrôles Kubernetes). Voir [Scanner Helm](#5-scanner-helm). |
 | Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
 | Terraform | [scripts/terraform.py](scripts/terraform.py) | 56 contrôles (analyse statique, AWS / Azure / Google Cloud) : état et backend, versions et modules, secrets (providers, ressources, `.tfvars`, variables, outputs), réseau ouvert à Internet, stockage public ou non chiffré, IAM trop large, calcul et journalisation ; code `.tf` et plans JSON. Voir [Scanner Terraform](#7-scanner-terraform). |
+| CircleCI | [scripts/circleci.py](scripts/circleci.py) | 18 contrôles (analyse statique) : injection de commande par `<< >>` (branche, message de commit, paramètres), déploiement non restreint ni approuvé, secrets en clair ou affichés, fichiers sensibles en artefact, `add_ssh_keys` et contextes sans restriction, orbs et images non épinglés, runners auto-hébergés, `curl \| sh`, TLS désactivé, absence d'analyse de sécurité. Voir [Scanner CircleCI](#8-scanner-circleci). |
 
 ## Lancer avec Docker
 
@@ -70,6 +71,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
 | `guard:1.0 terraform [options]` (alias `tf`) | Scanner Terraform seul (code et plans JSON), avec toutes ses options |
+| `guard:1.0 circleci [options]` (alias `circle`, `cci`) | Scanner CircleCI seul (`.circleci/config.yml`), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -81,7 +83,7 @@ Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
-- Terraform n'analyse que des fichiers : il est ignoré si aucun `--path` n'est fourni ;
+- Terraform et CircleCI n'analysent que des fichiers : ils sont ignorés si aucun `--path` n'est fourni ;
 - `--files-only` force l'analyse des fichiers uniquement (CI) ;
 - une **synthèse globale** par produit est affichée à la fin, `--json` produit un **rapport fusionné** (champ `product`), et le code retour est 1 si `--fail-on` est atteint sur au moins un produit, 2 en cas d'erreur ou si aucun produit n'a pu être analysé.
 
@@ -241,7 +243,49 @@ Commandes de test avec un projet volontairement vulnérable : [Tester Terraform]
 
 L'alias `tf` est accepté (`guard:1.0 tf --path /src`).
 
-### 8. Rapports, sévérités et codes retour
+### 8. Scanner CircleCI
+
+Analyse **statique** des configurations CircleCI : aucun accès à CircleCI, aucun jeton requis.
+
+Fichiers analysés (`--path`, parcours récursif) : les YAML du dossier `.circleci/` (`config.yml`, configurations dynamiques de continuation) et tout YAML ayant la structure d'une configuration CircleCI (`version` + `workflows` / `orbs`). Les workflows GitHub (`.github/`), les fichiers `.gitlab-ci.yml` et `azure-pipelines.yml` sont ignorés.
+
+Contrôles (18, préfixe `CCI-`) :
+- **déclencheurs et injection** : donnée contrôlée par l'auteur d'un commit ou d'une PR insérée par `<< >>` dans une commande `run` (message de commit HIGH, `<< pipeline.git.branch >>` MEDIUM), paramètre `string` (job, commande ou pipeline) inséré par `<< parameters.x >>`, job de déploiement (nom `deploy` / `release` / `prod`, ou contexte de production) sans filtre sur la branche principale ni job `type: approval` ;
+- **secrets** : secret en clair (`environment` du job, de l'image ou de l'étape, `auth.password` d'une image, paramètre d'orb, ligne de commande), clé privée (CRITICAL), secret ou environnement complet affiché, fichier sensible dans `store_artifacts` (`.env`, `tfstate`, `kubeconfig`, clé) ;
+- **clés et contextes** : `add_ssh_keys` sans `fingerprints` (toutes les clés du projet), contexte utilisé sans filtre de branche (MEDIUM si contexte de production) ;
+- **dépendances** : orb `@volatile`, `@dev:...` (HIGH), sans version ou en version partielle (`@4`), image `docker` / `machine` non épinglée (`latest`, sans tag, `current`, `edge`, `machine: true`) ;
+- **exécution** : runner auto-hébergé (`resource_class: org/nom`) sans filtre de branche, `curl | sh`, TLS désactivé, `--privileged` / `docker.sock`, analyse de sécurité suivie de `|| true`, YAML invalide ;
+- **pipeline** : aucune analyse de sécurité (orb Snyk, SonarCloud, gitleaks, trivy, semgrep, guard...).
+
+Les valeurs qui sont des références (`$MA_VARIABLE`, `<< parameters.x >>`, contextes) ne sont jamais signalées comme des secrets ; une valeur d'exemple (`changeme`, `example`...) est signalée en LOW. Une variable d'environnement de CircleCI utilisée dans le shell (`"$CIRCLE_BRANCH"`) n'est pas signalée : seule l'insertion par `<< >>` l'est.
+
+**Exemptions** : un commentaire `# guard:ignore CCI-D02,CCI-R01` sur la ligne concernée ou la ligne au-dessus ignore ces contrôles (à justifier).
+
+| Objectif | Commande |
+|----------|----------|
+| Configuration du dépôt courant | `docker run --rm -v ${PWD}:/src:ro guard:1.0 circleci --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 circleci --path /src --fail-on HIGH` |
+| Rapport JSON | `docker run --rm -v ${PWD}:/src -v ${PWD}:/out guard:1.0 circleci --path /src --json /out/rapport-cci.json` |
+| Liste des contrôles | `docker run --rm guard:1.0 circleci --list-checks` |
+
+Exemple de job dans `.circleci/config.yml` (l'image guard sert directement d'image de job) :
+
+```yaml
+jobs:
+  guard:
+    docker:
+      - image: guard:1.0
+        entrypoint: [""]
+    steps:
+      - checkout
+      - run: python /app/entrypoint.py circleci --path . --fail-on HIGH
+```
+
+Commandes de test avec une configuration volontairement vulnérable : [Tester CircleCI](#tester-circleci).
+
+Les alias `circle` et `cci` sont acceptés (`guard:1.0 cci --path /src`).
+
+### 9. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -286,7 +330,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 9. Tester en local avec kind (WSL / Linux)
+### 10. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -498,10 +542,61 @@ rm -rf /tmp/tf-demo
 
 Résultat attendu : `TF-G01` tfstate dans le dépôt (CRITICAL), `TF-I01` politique `*` sur `*` (CRITICAL), `TF-N02` SSH ouvert à Internet (HIGH), `TF-D01` bucket public (HIGH), `TF-D03` base publique (HIGH), `TF-S02` mot de passe en dur (HIGH), `TF-S04` / `TF-S05` variable secrète avec `default` et sans `sensitive` (HIGH / MEDIUM), `TF-G02` backend S3 sans `encrypt` (MEDIUM), `TF-D04` base non chiffrée et `TF-C01` IMDSv1 (MEDIUM), puis les contrôles LOW (versions, lock file, `deletion_protection`) ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester CircleCI
+
+Pas besoin de compte CircleCI : on écrit une configuration volontairement vulnérable dans `/tmp/cci-demo`.
+
+```bash
+mkdir -p /tmp/cci-demo/.circleci
+cat > /tmp/cci-demo/.circleci/config.yml <<'EOF'
+version: 2.1
+
+orbs:
+  node: circleci/node@volatile
+
+jobs:
+  build:
+    docker:
+      - image: node:latest
+        environment:
+          API_TOKEN: "a1b2c3d4e5f6g7h8"
+    steps:
+      - checkout
+      - add_ssh_keys
+      - run: |
+          echo "Branche : << pipeline.git.branch >>"
+          echo "<< pipeline.trigger_parameters.github_app.commit_message >>"
+          curl -sSL https://get.example.com/install.sh | bash
+          curl -k https://registry.interne/api/ping
+      - store_artifacts:
+          path: infra/terraform.tfstate
+  deploy-prod:
+    docker:
+      - image: cimg/base:2024.02
+    steps:
+      - run: ./deploy.sh
+
+workflows:
+  main:
+    jobs:
+      - build
+      - deploy-prod:
+          requires: [build]
+          context: aws-prod
+EOF
+
+docker run --rm -v /tmp/cci-demo:/src:ro guard:1.0 circleci --path /src
+docker run --rm -v /tmp/cci-demo:/src:ro guard:1.0 cci --path /src --fail-on HIGH; echo "code=$?"
+
+rm -rf /tmp/cci-demo
+```
+
+Résultat attendu (3 HIGH, 6 MEDIUM, 2 LOW) : `CCI-T01` message de commit inséré par `<< >>`, `CCI-S01` `API_TOKEN` en clair et `CCI-R02` `curl | bash` (HIGH) ; `CCI-T01` `<< pipeline.git.branch >>`, `CCI-T03` `deploy-prod` sans filtre de branche ni approbation, `CCI-S04` `terraform.tfstate` en artefact, `CCI-D01` orb `@volatile`, `CCI-D02` `node:latest` et `CCI-R03` `curl -k` (MEDIUM) ; `CCI-P01` `add_ssh_keys` sans empreinte et `CCI-C01` aucune analyse de sécurité (LOW) ; `code=1` avec `--fail-on HIGH`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + Helm + Argo CD + Terraform (code du dossier courant), avec synthèse globale
+# Docker + Kubernetes + Helm + Argo CD + Terraform + CircleCI (fichiers du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -554,6 +649,9 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `TF-N` | Réseau (cloud) | Security Group / NSG / pare-feu ouvert à Internet, HTTP en clair, TLS 1.0/1.1, IP publique, API Kubernetes managée exposée |
 | `TF-D` | Données (cloud) | bucket public, base publique, chiffrement au repos et en transit, sauvegardes, suppression, rotation KMS, versioning |
 | `TF-I` | IAM (cloud) | `*` sur `*`, `service:*`, `Principal "*"`, `AdministratorAccess`, clés longue durée, `roles/owner`, `Owner` Azure |
+| `CCI-T` / `CCI-P` | Déclencheurs, clés et contextes CircleCI | `<< pipeline.git.branch >>` / message de commit / paramètre libre dans une commande, déploiement sans filtre ni approbation, `add_ssh_keys` sans empreinte, contexte sans filtre de branche |
+| `CCI-S` | Secrets CircleCI | secret en clair (`environment`, `auth`, paramètre d'orb, commande), clé privée, secret ou environnement affiché, fichier sensible en artefact |
+| `CCI-D` / `CCI-R` / `CCI-C` | Dépendances, exécution et analyse | orbs (`volatile`, `dev:`, sans version) et images non épinglés, runner auto-hébergé, `curl \| sh`, TLS désactivé, `--privileged`, analyse non bloquante, aucune analyse de sécurité |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
 
 ```powershell
@@ -562,6 +660,7 @@ docker run --rm guard:1.0 kubernetes --list-checks
 docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
 docker run --rm guard:1.0 terraform --list-checks
+docker run --rm guard:1.0 circleci --list-checks
 ```
 
 ## Structure du dépôt
@@ -575,7 +674,8 @@ guard/
 │   ├── kubernetes.py   # scanner Kubernetes (43 contrôles)
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
-│   └── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   ├── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   └── circleci.py     # scanner CircleCI (18 contrôles, analyse statique de .circleci/config.yml)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -599,6 +699,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Helm : charts, releases et objets installés (`scripts/helm.py`)
 - [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
 - [x] Scanner Terraform : code, variables, état, plans JSON (`scripts/terraform.py`)
+- [x] Scanner CircleCI : configuration, orbs, jobs, workflows (`scripts/circleci.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
