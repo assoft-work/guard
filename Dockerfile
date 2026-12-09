@@ -3,7 +3,8 @@
 # Build :
 #   docker build --pull -t guard:1.0 .
 #
-# Utilisation : guard:1.0 <outil> [options]   (outil : docker | kubernetes ; docker par défaut)
+# Utilisation : guard:1.0 <outil> [options]
+#   (outil : docker | kubernetes | helm | argocd | github-actions | all ; docker par défaut)
 #   docker run --rm --group-add 0 -v /var/run/docker.sock:/var/run/docker.sock guard:1.0 docker
 #   docker run --rm -v ${PWD}:/src:ro guard:1.0 kubernetes --path /src --skip-cluster
 # Voir le README pour toutes les commandes.
