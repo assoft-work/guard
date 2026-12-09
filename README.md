@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd)
-  - [Rapports, sévérités et codes retour](#7-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#8-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner GitHub Actions](#7-scanner-github-actions)
+  - [Rapports, sévérités et codes retour](#8-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#9-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [GitHub Actions](#tester-github-actions) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -55,6 +55,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Kubernetes | [scripts/kubernetes.py](scripts/kubernetes.py) | 43 contrôles : workloads (privileged, root, hostPath, seccomp...), RBAC, réseau (NetworkPolicy, exposition, TLS), secrets, objets générés par les charts Helm, cluster (version, Pod Security Admission). Voir [Scanner Kubernetes](#4-scanner-kubernetes). |
 | Helm | [scripts/helm.py](scripts/helm.py) | 17 contrôles : charts (dépendances, secrets dans `values.yaml`, clés privées, format Helm 2, lint), releases installées (échec, valeurs sensibles, ancienneté, Tiller) **et objets installés par chaque release** (contrôles Kubernetes). Voir [Scanner Helm](#5-scanner-helm). |
 | Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
+| GitHub Actions | [scripts/github-actions.py](scripts/github-actions.py) | 21 contrôles (analyse statique des workflows) : `pull_request_target` avec checkout de la PR, injection `${{ github.event... }}` dans `run`, permissions du `GITHUB_TOKEN`, secrets en clair ou affichés, actions et images non épinglées, Dependabot, runners auto-hébergés, `curl \| sh`. Voir [Scanner GitHub Actions](#7-scanner-github-actions). |
 
 ## Lancer avec Docker
 
@@ -68,6 +69,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 kubernetes [options]` (alias `k8s`) | Scanner Kubernetes seul, avec toutes ses options |
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
+| `guard:1.0 github-actions [options]` (alias `gha`, `github`) | Scanner GitHub Actions seul (workflows du dépôt), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -79,6 +81,7 @@ Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
+- GitHub Actions n'analyse que des fichiers : il est ignoré si aucun `--path` n'est fourni ;
 - `--files-only` force l'analyse des fichiers uniquement (CI) ;
 - une **synthèse globale** par produit est affichée à la fin, `--json` produit un **rapport fusionné** (champ `product`), et le code retour est 1 si `--fail-on` est atteint sur au moins un produit, 2 en cas d'erreur ou si aucun produit n'a pu être analysé.
 
@@ -204,7 +207,33 @@ Commandes de test avec une installation Argo CD dans kind : [Tester Argo CD](#te
 
 L'alias `argo` est accepté (`guard:1.0 argo`).
 
-### 7. Rapports, sévérités et codes retour
+### 7. Scanner GitHub Actions
+
+Analyse **statique** des workflows du dépôt : aucun accès à GitHub, aucun jeton requis.
+
+Fichiers analysés (`--path`, parcours récursif) : `.github/workflows/*.yml`, `action.yml` (actions composites et Docker), `.github/dependabot.yml`.
+
+Ce qui est contrôlé :
+- **déclencheurs et injection** : `pull_request_target` / `workflow_run` avec `actions/checkout` du code de la PR (CRITICAL : le code d'un contributeur externe s'exécute avec les secrets), donnée contrôlée par l'utilisateur (`${{ github.event.pull_request.title }}`, `issue.body`, `head_ref`...) insérée dans `run` ou `github-script`, `ACTIONS_ALLOW_UNSECURE_COMMANDS` ;
+- **permissions** : `permissions: write-all`, permissions non déclarées, jeton persisté par `actions/checkout` (`persist-credentials`) ;
+- **secrets** : secret en clair dans `env` / `with` / une commande, clé privée ou jeton (`ghp_...`, `AKIA...`), secret affiché par `echo` (un `echo ... | base64 -d > fichier` est accepté), `env` / `printenv`, `toJSON(secrets)`, `secrets: inherit` ;
+- **dépendances** : action ou workflow réutilisable non épinglé sur un SHA de commit (branche : HIGH, tag tiers : MEDIUM, tag `actions/*` : LOW), image `container` / `services` / `docker://` non épinglée, Dependabot non configuré pour `github-actions` ;
+- **exécution** : runner `self-hosted` sur des pull requests, `curl | sh`, TLS désactivé (`curl -k`...), `--privileged` / `docker.sock`, analyse de sécurité en `continue-on-error: true`.
+
+**Exemptions** : un commentaire `# guard:ignore GHA-D01,GHA-P03` sur la ligne concernée ou la ligne au-dessus ignore ces contrôles (à justifier).
+
+| Objectif | Commande |
+|----------|----------|
+| Workflows du dépôt courant | `docker run --rm -v ${PWD}:/src:ro guard:1.0 github-actions --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 github-actions --path /src --fail-on HIGH` |
+| Rapport JSON | `docker run --rm -v ${PWD}:/src -v ${PWD}:/out guard:1.0 github-actions --path /src --json /out/rapport-gha.json` |
+| Liste des contrôles | `docker run --rm guard:1.0 github-actions --list-checks` |
+
+Commandes de test avec un workflow volontairement vulnérable : [Tester GitHub Actions](#tester-github-actions).
+
+Les alias `gha` et `github` sont acceptés (`guard:1.0 gha --path /src`).
+
+### 8. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -249,7 +278,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 8. Tester en local avec kind (WSL / Linux)
+### 9. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -398,10 +427,45 @@ Résultat attendu :
 - installation par défaut : `ACD-V07` version (INFO), `ACD-C03` secret admin initial présent (HIGH), `ACD-C04` compte admin local (LOW), `ACD-P01` projet `default` sans restriction (HIGH), `ACD-E03` ClusterRole `*` sur `*` (MEDIUM) ;
 - après dégradation, en plus : `ACD-C06` `policy.default: role:admin` (CRITICAL), `ACD-C02` accès anonyme (HIGH), `ACD-E01` NodePort (HIGH), `ACD-C09` terminal web (MEDIUM).
 
+#### Tester GitHub Actions
+
+Pas besoin de GitHub : on écrit un workflow volontairement vulnérable dans `/tmp/gha-demo`.
+
+```bash
+mkdir -p /tmp/gha-demo/.github/workflows && cat > /tmp/gha-demo/.github/workflows/pr.yml <<'EOF'
+name: PR
+on:
+  pull_request_target:
+permissions: write-all
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: node:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: some-org/deploy-action@main
+      - name: Afficher le titre
+        run: echo "${{ github.event.pull_request.title }}"
+      - name: Installer
+        run: curl -sSL https://get.example.com/install.sh | bash
+        env:
+          API_TOKEN: tok-1234567890
+EOF
+
+docker run --rm -v /tmp/gha-demo:/src:ro guard:1.0 github-actions --path /src
+docker run --rm -v /tmp/gha-demo:/src:ro guard:1.0 github-actions --path /src --fail-on HIGH; echo "code=$?"
+
+rm -rf /tmp/gha-demo
+```
+
+Résultat attendu : `GHA-T01` checkout du code de la PR dans `pull_request_target` (CRITICAL), `GHA-T03` injection du titre de la PR (HIGH), `GHA-D01` action sur `@main` (HIGH), `GHA-R02` `curl | bash` (HIGH), `GHA-S01` jeton en clair (HIGH), `GHA-P01` `write-all` (MEDIUM), `GHA-D02` `node:latest` (MEDIUM), puis `GHA-T02`, `GHA-P03`, `GHA-D01` sur `actions/checkout@v4` et `GHA-D03` Dependabot (LOW), soit `CRITICAL: 1  HIGH: 4  MEDIUM: 2  LOW: 4` ; `code=1` avec `--fail-on HIGH`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + Helm + Argo CD, avec synthèse globale
+# Docker + Kubernetes + Helm + Argo CD + GitHub Actions (dépôt courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -449,12 +513,16 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `ACD-A` | Applications Argo CD | projet `default`, dépôt HTTP, secret dans les valeurs Helm, `valueFiles` hors du dépôt, namespace système |
 | `ACD-S` | Dépôts / clusters Argo CD | TLS non vérifié, dépôt HTTP |
 | `K8S-C` | Cluster | version non supportée (< 1.35), Pod Security Admission absent, namespace `default` utilisé |
+| `GHA-T` | Déclencheurs GitHub Actions | `pull_request_target` + checkout de la PR, injection `${{ github.event... }}`, commandes non sécurisées |
+| `GHA-P` / `GHA-S` | Permissions et secrets | `write-all`, permissions absentes, `persist-credentials` ; secret en clair ou affiché, `toJSON(secrets)`, `secrets: inherit` |
+| `GHA-D` / `GHA-R` | Dépendances et exécution | action ou image non épinglée, Dependabot ; runner auto-hébergé, `curl \| sh`, TLS désactivé, `--privileged`, analyse non bloquante |
 
 ```powershell
 docker run --rm guard:1.0 docker --list-checks
 docker run --rm guard:1.0 kubernetes --list-checks
 docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
+docker run --rm guard:1.0 github-actions --list-checks
 ```
 
 ## Structure du dépôt
@@ -467,7 +535,8 @@ guard/
 │   ├── docker.py       # scanner Docker (91 contrôles)
 │   ├── kubernetes.py   # scanner Kubernetes (43 contrôles)
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
-│   └── argocd.py       # scanner Argo CD (40 contrôles)
+│   ├── argocd.py       # scanner Argo CD (40 contrôles)
+│   └── github-actions.py # scanner GitHub Actions (21 contrôles, analyse statique des workflows)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -490,6 +559,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Kubernetes (`scripts/kubernetes.py`)
 - [x] Scanner Helm : charts, releases et objets installés (`scripts/helm.py`)
 - [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
+- [x] Scanner GitHub Actions : déclencheurs, injection, permissions, secrets, dépendances (`scripts/github-actions.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
-- [ ] Scanners suivants : Terraform, Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
+- [ ] Scanners suivants : GitLab CI, Jenkins, Flux CD, Vault, Prometheus, Grafana, ELK, SonarQube...
