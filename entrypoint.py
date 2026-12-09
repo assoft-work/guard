@@ -8,11 +8,11 @@ Usage :
   guard all [options communes]                tous les produits
   guard list                                  liste des produits disponibles
 
-Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo).
+Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo), terraform (alias tf).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
-  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts) – répétable
+  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform) – répétable
   --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
   --include-system      kubernetes / helm / argocd : inclure les namespaces système
   --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
@@ -22,6 +22,7 @@ Options communes (plusieurs produits / all) :
 
 Le démon Docker et le cluster Kubernetes sont audités automatiquement s'ils sont
 joignables ; sinon seuls les fichiers (--path) sont analysés pour ce produit.
+Terraform n'analyse que des fichiers : il est ignoré sans --path.
 """
 
 from __future__ import annotations
@@ -44,8 +45,10 @@ PRODUCTS = {
              "label": "Helm (charts, releases installées et leurs objets)"},
     "argocd": {"script": "argocd.py", "skip_live": "--skip-cluster", "cluster": True,
                "label": "Argo CD (installation, projets, applications, dépôts)"},
+    "terraform": {"script": "terraform.py", "skip_live": None,
+                  "label": "Terraform (code IaC, variables, état, plans JSON)"},
 }
-ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd"}
+ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
@@ -104,9 +107,11 @@ def run_many(products: list[str], argv: list[str]) -> int:
         info = PRODUCTS[product]
         print(f"\n{'#' * 70}\n# {info['label']}\n{'#' * 70}", flush=True)
 
-        live = not opts.files_only and live_available(product)
+        files_only_product = info["skip_live"] is None  # ex. terraform : uniquement des fichiers
+        live = not files_only_product and not opts.files_only and live_available(product)
         if not live and not opts.path:
-            reason = "--files-only" if opts.files_only else "démon/cluster injoignable"
+            reason = ("analyse de fichiers uniquement" if files_only_product
+                      else "--files-only" if opts.files_only else "démon/cluster injoignable")
             print(f"[!] Ignoré : {reason} et aucun --path fourni.", flush=True)
             summary.append((product, "ignoré", None))
             continue
@@ -114,7 +119,7 @@ def run_many(products: list[str], argv: list[str]) -> int:
         cmd = [sys.executable, os.path.join(SCRIPTS, info["script"]), "--min-severity", opts.min_severity]
         for p in opts.path:
             cmd += ["--path", p]
-        if not live:
+        if not live and not files_only_product:
             cmd.append(info["skip_live"])
             print(f"[i] {'Fichiers uniquement (--files-only)' if opts.files_only else 'Démon/cluster injoignable : fichiers uniquement'}",
                   flush=True)

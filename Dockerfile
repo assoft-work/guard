@@ -3,7 +3,8 @@
 # Build :
 #   docker build --pull -t guard:1.0 .
 #
-# Utilisation : guard:1.0 <outil> [options]   (outil : docker | kubernetes ; docker par défaut)
+# Utilisation : guard:1.0 <outil> [options]
+#   (outil : docker | kubernetes | helm | argocd | terraform | all ; docker par défaut)
 #   docker run --rm --group-add 0 -v /var/run/docker.sock:/var/run/docker.sock guard:1.0 docker
 #   docker run --rm -v ${PWD}:/src:ro guard:1.0 kubernetes --path /src --skip-cluster
 # Voir le README pour toutes les commandes.
@@ -47,7 +48,7 @@ COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=k8s-tools /usr/local/bin/kubectl /usr/local/bin/helm /usr/local/bin/
 
 # PyYAML : lecture des manifests Kubernetes et des charts Helm
-RUN pip install --no-cache-dir pyyaml==6.0.2
+RUN pip install --no-cache-dir pyyaml==6.0.2 python-hcl2==7.3.1
 
 # Utilisateur non-root dédié
 RUN groupadd --system --gid 10001 guard \
