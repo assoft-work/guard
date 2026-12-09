@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform)
-  - [Rapports, sévérités et codes retour](#8-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#9-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift)
+  - [Rapports, sévérités et codes retour](#9-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#10-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -56,6 +56,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Helm | [scripts/helm.py](scripts/helm.py) | 17 contrôles : charts (dépendances, secrets dans `values.yaml`, clés privées, format Helm 2, lint), releases installées (échec, valeurs sensibles, ancienneté, Tiller) **et objets installés par chaque release** (contrôles Kubernetes). Voir [Scanner Helm](#5-scanner-helm). |
 | Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
 | Terraform | [scripts/terraform.py](scripts/terraform.py) | 56 contrôles (analyse statique, AWS / Azure / Google Cloud) : état et backend, versions et modules, secrets (providers, ressources, `.tfvars`, variables, outputs), réseau ouvert à Internet, stockage public ou non chiffré, IAM trop large, calcul et journalisation ; code `.tf` et plans JSON. Voir [Scanner Terraform](#7-scanner-terraform). |
+| OpenShift | [scripts/openshift.py](scripts/openshift.py) | 39 contrôles propres à OpenShift : SCC (privileged, RunAsAny, accès à l'hôte, SCC accordée à tous, droit `use`, pods admis en privileged/anyuid), Routes (sans TLS, HTTP accepté, clé privée), authentification (kubeadmin, fournisseurs d'identité, jetons OAuth), configuration du cluster (TLS, audit, chiffrement etcd, registres, version), BuildConfig, ImageStream, Template, DeploymentConfig. Voir [Scanner OpenShift](#8-scanner-openshift). |
 
 ## Lancer avec Docker
 
@@ -67,6 +68,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 |---------|-------|
 | `guard:1.0 docker [options]` | Scanner Docker seul, avec toutes ses options |
 | `guard:1.0 kubernetes [options]` (alias `k8s`) | Scanner Kubernetes seul, avec toutes ses options |
+| `guard:1.0 openshift [options]` (alias `ocp`, `okd`) | Scanner OpenShift seul (manifests et cluster), avec toutes ses options |
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
 | `guard:1.0 terraform [options]` (alias `tf`) | Scanner Terraform seul (code et plans JSON), avec toutes ses options |
@@ -77,7 +79,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 
 Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
-**Options communes** (plusieurs produits / `all`) : `--path` (répétable), `--files-only`, `--include-system` (kubernetes, helm, argocd), `--min-severity`, `--fail-on`, `--json`, `--no-color`.
+**Options communes** (plusieurs produits / `all`) : `--path` (répétable), `--files-only`, `--include-system` (kubernetes, openshift, helm, argocd), `--min-severity`, `--fail-on`, `--json`, `--no-color`.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
@@ -241,7 +243,38 @@ Commandes de test avec un projet volontairement vulnérable : [Tester Terraform]
 
 L'alias `tf` est accepté (`guard:1.0 tf --path /src`).
 
-### 8. Rapports, sévérités et codes retour
+### 8. Scanner OpenShift
+
+Le scanner OpenShift ne refait pas le travail du scanner Kubernetes : les objets standards (Deployment, RBAC, Service, NetworkPolicy...) restent audités par `kubernetes`. Il couvre ce qu'OpenShift ajoute. Pour un cluster OpenShift, lancer les deux : `guard:1.0 kubernetes,openshift`.
+
+Deux sources, combinables :
+- **Manifests** d'un dossier (`--path`) : fichiers YAML, objets contenus dans les `Template` et charts Helm rendus. Aucun cluster requis.
+- **Cluster** : via `kubectl` (ou `oc`) et le kubeconfig monté. OpenShift est détecté par ses API (`*.openshift.io`) ; sur un autre cluster, le contrôle `OCP-X01` (INFO) le signale. Les namespaces `openshift-*` et `kube-*` sont exclus par défaut pour les objets applicatifs et les pods (`--include-system` pour les inclure) ; la configuration du cluster est toujours auditée.
+
+Ce qui est contrôlé :
+- **SCC (SecurityContextConstraints)** : SCC personnalisée autorisant les conteneurs privilégiés, root (`RunAsAny`), l'accès à l'hôte (`hostPath`, `hostNetwork`, `hostPID`...), des capabilities dangereuses ; SCC permissive accordée à `system:authenticated` ou `system:serviceaccounts` (CRITICAL) ; SCC par défaut (`restricted-v2`, `nonroot`) affaiblie ; droit `use` sur `privileged` / `anyuid` / `host*` (`oc adm policy add-scc-to-user`, RoleBinding vers `system:openshift:scc:*`) ; workloads admis avec une SCC privilégiée (annotation `openshift.io/scc` des pods, `openshift.io/required-scc`) ;
+- **Routes** : sans TLS, `insecureEdgeTerminationPolicy: Allow`, clé privée dans `spec.tls.key` (CRITICAL si versionnée), wildcard ;
+- **authentification** : Secret `kubeadmin` toujours présent, htpasswd, LDAP `insecure` ou URL `http://`, GitHub sans `organizations`, Google sans `hostedDomain`, `gitlab.com`, jetons OAuth de plus de 24 h ou sans expiration d'inactivité, `self-provisioner` pour tous ;
+- **configuration du cluster** : profil TLS `Old` ou TLS 1.0/1.1 (APIServer, IngressController), audit `None`, etcd non chiffré, `insecureRegistries`, registre interne exposé (`defaultRoute`), version d'OpenShift non maintenue (< 4.18) et mises à jour disponibles ;
+- **applications** : BuildConfig (stratégie `Custom` ou `Docker`, Git en HTTP, identifiants dans l'URL, secret en clair dans `env` ou les webhooks), ImageStream (`importPolicy.insecure`, image `latest`), Template (paramètre de mot de passe avec une valeur fixe au lieu de `generate`), DeploymentConfig (obsolète, audité avec les contrôles `K8S-W` d'un Deployment).
+
+**Droits nécessaires** (lecture seule) : le rôle `cluster-reader` suffit, plus `get` sur le Secret `kube-system/kubeadmin` (seule son existence est vérifiée). Les ressources non lisibles sont listées par le contrôle `OCP-X02` (INFO).
+
+**Exemptions** : annotation `guard/ignore: "OCP-R01,OCP-S08"` sur l'objet (à justifier).
+
+| Objectif | Commande |
+|----------|----------|
+| Manifests uniquement (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 openshift --path /src --skip-cluster` |
+| Cluster du contexte courant (après `oc login`) | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 openshift` |
+| Kubernetes + OpenShift sur le même cluster | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 kubernetes,openshift` |
+| Inclure les namespaces `openshift-*` | ajouter `--include-system` |
+| Liste des contrôles | `docker run --rm guard:1.0 openshift --list-checks` |
+
+Commandes de test avec des manifests volontairement vulnérables : [Tester OpenShift](#tester-openshift).
+
+Les alias `ocp` et `okd` sont acceptés (`guard:1.0 ocp --path /src --skip-cluster`).
+
+### 9. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -286,7 +319,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 9. Tester en local avec kind (WSL / Linux)
+### 10. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -498,10 +531,80 @@ rm -rf /tmp/tf-demo
 
 Résultat attendu : `TF-G01` tfstate dans le dépôt (CRITICAL), `TF-I01` politique `*` sur `*` (CRITICAL), `TF-N02` SSH ouvert à Internet (HIGH), `TF-D01` bucket public (HIGH), `TF-D03` base publique (HIGH), `TF-S02` mot de passe en dur (HIGH), `TF-S04` / `TF-S05` variable secrète avec `default` et sans `sensitive` (HIGH / MEDIUM), `TF-G02` backend S3 sans `encrypt` (MEDIUM), `TF-D04` base non chiffrée et `TF-C01` IMDSv1 (MEDIUM), puis les contrôles LOW (versions, lock file, `deletion_protection`) ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester OpenShift
+
+kind n'est pas un cluster OpenShift : on teste sur des manifests volontairement vulnérables dans `/tmp/ocp-demo`. Pour un vrai cluster, se connecter avec `oc login` puis lancer `guard:1.0 openshift` avec le kubeconfig monté ([OpenShift Local](https://developers.redhat.com/products/openshift-local/overview) convient pour un test sur poste).
+
+```bash
+mkdir -p /tmp/ocp-demo && cat > /tmp/ocp-demo/openshift.yaml <<'EOF'
+apiVersion: security.openshift.io/v1
+kind: SecurityContextConstraints
+metadata:
+  name: app-scc
+allowPrivilegedContainer: true
+runAsUser:
+  type: RunAsAny
+seLinuxContext:
+  type: MustRunAs
+groups: [system:authenticated]
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata: {name: shop, namespace: demo}
+spec:
+  host: shop.apps.example.com
+  to: {kind: Service, name: shop}
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Allow
+    key: "-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----"
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata: {name: admin, namespace: demo}
+spec:
+  host: admin.apps.example.com
+  to: {kind: Service, name: admin}
+---
+apiVersion: config.openshift.io/v1
+kind: OAuth
+metadata: {name: cluster}
+spec:
+  identityProviders:
+    - name: github
+      type: GitHub
+      github: {clientID: abc, clientSecret: {name: github-secret}}
+---
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata: {name: postgres, namespace: demo}
+parameters:
+  - {name: POSTGRESQL_PASSWORD, value: changeme}
+objects: []
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata: {name: app, namespace: demo}
+spec:
+  source:
+    git: {uri: "http://git.example.com/app.git"}
+  strategy:
+    type: Custom
+    customStrategy: {from: {kind: DockerImage, name: quay.io/acme/builder:1.0}}
+EOF
+
+docker run --rm -v /tmp/ocp-demo:/src:ro guard:1.0 openshift --path /src --skip-cluster
+docker run --rm -v /tmp/ocp-demo:/src:ro guard:1.0 ocp --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+
+rm -rf /tmp/ocp-demo
+```
+
+Résultat attendu : `OCP-S05` SCC privilégiée accordée à `system:authenticated` (CRITICAL), `OCP-R03` clé privée versionnée dans la Route (CRITICAL), `OCP-S01` / `OCP-S02` SCC privileged et RunAsAny (HIGH), `OCP-A06` GitHub sans organisation (HIGH), `OCP-T01` mot de passe par défaut dans le Template (HIGH), `OCP-B01` build `Custom` (HIGH), `OCP-R01` / `OCP-R02` Route sans TLS et HTTP accepté (MEDIUM), `OCP-B02` Git en HTTP (MEDIUM), `OCP-A05` (LOW), soit `CRITICAL: 2  HIGH: 5  MEDIUM: 3  LOW: 1` ; `code=1` avec `--fail-on HIGH`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + Helm + Argo CD + Terraform (code du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform (code du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -549,6 +652,11 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `ACD-A` | Applications Argo CD | projet `default`, dépôt HTTP, secret dans les valeurs Helm, `valueFiles` hors du dépôt, namespace système |
 | `ACD-S` | Dépôts / clusters Argo CD | TLS non vérifié, dépôt HTTP |
 | `K8S-C` | Cluster | version non supportée (< 1.35), Pod Security Admission absent, namespace `default` utilisé |
+| `OCP-S` | SCC OpenShift | SCC privileged / RunAsAny / accès à l'hôte, SCC accordée à tous, SCC par défaut affaiblie, droit `use` sur une SCC privilégiée, pods admis en privileged / anyuid |
+| `OCP-R` | Routes OpenShift | Route sans TLS, HTTP accepté, clé privée dans la Route, wildcard |
+| `OCP-A` | Authentification OpenShift | `kubeadmin`, htpasswd, fournisseur d'identité sans TLS ou ouvert à tous, durée des jetons, self-provisioner |
+| `OCP-C` | Cluster OpenShift | profil TLS `Old`, audit désactivé, etcd non chiffré, registres non sécurisés, registre exposé, version |
+| `OCP-B` / `OCP-I` / `OCP-T` / `OCP-W` | Applications OpenShift | BuildConfig `Custom` / secrets / Git HTTP, ImageStream `insecure`, Template avec mot de passe par défaut, DeploymentConfig |
 | `TF-G` | Code et état Terraform | tfstate dans le dépôt, backend local / non chiffré / HTTP, versions non contraintes, lock file absent, module non épinglé ou HTTP, provisioners, provider sans TLS, `.gitignore` |
 | `TF-S` | Secrets Terraform | identifiants dans un provider, secret en dur, `.tfvars`, variable avec `default` ou sans `sensitive`, output secret, clé privée, `user_data` |
 | `TF-N` | Réseau (cloud) | Security Group / NSG / pare-feu ouvert à Internet, HTTP en clair, TLS 1.0/1.1, IP publique, API Kubernetes managée exposée |
@@ -559,6 +667,7 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 ```powershell
 docker run --rm guard:1.0 docker --list-checks
 docker run --rm guard:1.0 kubernetes --list-checks
+docker run --rm guard:1.0 openshift --list-checks
 docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
 docker run --rm guard:1.0 terraform --list-checks
@@ -573,6 +682,7 @@ guard/
 ├── scripts/
 │   ├── docker.py       # scanner Docker (91 contrôles)
 │   ├── kubernetes.py   # scanner Kubernetes (43 contrôles)
+│   ├── openshift.py    # scanner OpenShift (39 contrôles : SCC, Routes, OAuth, cluster, builds)
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
 │   └── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
@@ -599,6 +709,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Helm : charts, releases et objets installés (`scripts/helm.py`)
 - [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
 - [x] Scanner Terraform : code, variables, état, plans JSON (`scripts/terraform.py`)
+- [x] Scanner OpenShift : SCC, Routes, authentification, configuration du cluster, builds (`scripts/openshift.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
