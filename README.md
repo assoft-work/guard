@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd)
-  - [Rapports, sévérités et codes retour](#7-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#8-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Ansible](#7-scanner-ansible)
+  - [Rapports, sévérités et codes retour](#8-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#9-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Ansible](#tester-ansible) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -55,6 +55,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Kubernetes | [scripts/kubernetes.py](scripts/kubernetes.py) | 43 contrôles : workloads (privileged, root, hostPath, seccomp...), RBAC, réseau (NetworkPolicy, exposition, TLS), secrets, objets générés par les charts Helm, cluster (version, Pod Security Admission). Voir [Scanner Kubernetes](#4-scanner-kubernetes). |
 | Helm | [scripts/helm.py](scripts/helm.py) | 17 contrôles : charts (dépendances, secrets dans `values.yaml`, clés privées, format Helm 2, lint), releases installées (échec, valeurs sensibles, ancienneté, Tiller) **et objets installés par chaque release** (contrôles Kubernetes). Voir [Scanner Helm](#5-scanner-helm). |
 | Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
+| Ansible | [scripts/ansible.py](scripts/ansible.py) | 28 contrôles (analyse statique) : `ansible.cfg` (clés d'hôte SSH, mot de passe Vault dans le dépôt), secrets en clair (inventaires, `group_vars`, rôles, playbooks, tâches), fichiers vault non chiffrés, `no_log`, tâches dangereuses (`curl \| sh`, `validate_certs: false`, GPG ignoré, 0777, `NOPASSWD: ALL`, SELinux / pare-feu, SSH), WinRM, `requirements.yml`. Voir [Scanner Ansible](#7-scanner-ansible). |
 
 ## Lancer avec Docker
 
@@ -68,6 +69,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 kubernetes [options]` (alias `k8s`) | Scanner Kubernetes seul, avec toutes ses options |
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
+| `guard:1.0 ansible [options]` | Scanner Ansible seul (playbooks, rôles, inventaires), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -79,6 +81,7 @@ Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
+- Ansible n'analyse que des fichiers : il est ignoré si aucun `--path` n'est fourni ;
 - `--files-only` force l'analyse des fichiers uniquement (CI) ;
 - une **synthèse globale** par produit est affichée à la fin, `--json` produit un **rapport fusionné** (champ `product`), et le code retour est 1 si `--fail-on` est atteint sur au moins un produit, 2 en cas d'erreur ou si aucun produit n'a pu être analysé.
 
@@ -204,7 +207,40 @@ Commandes de test avec une installation Argo CD dans kind : [Tester Argo CD](#te
 
 L'alias `argo` est accepté (`guard:1.0 argo`).
 
-### 7. Rapports, sévérités et codes retour
+### 7. Scanner Ansible
+
+Analyse **statique** d'un projet Ansible : aucun accès aux hôtes, aucun binaire `ansible` requis.
+
+Fichiers reconnus (`--path`, parcours récursif) :
+- `ansible.cfg` ;
+- **playbooks** (YAML contenant des plays `hosts:`) : `vars`, `environment`, `roles` et leurs paramètres, `pre_tasks`, `tasks`, `post_tasks`, `handlers`, y compris dans les `block` / `rescue` / `always` ;
+- **rôles** : `tasks/`, `handlers/`, `defaults/`, `vars/` ;
+- **variables** : `group_vars/`, `host_vars/` ;
+- **inventaires** INI (`hosts`, `inventory`, `*.ini` sous `inventory/`) et YAML (`all:`) ;
+- `requirements.yml` (rôles et collections) ;
+- fichiers de `files/` et `templates/` : recherche de clés privées et de jetons.
+
+Les fichiers chiffrés par Ansible Vault (`$ANSIBLE_VAULT`) et les valeurs `!vault` sont considérés comme protégés. Les valeurs Jinja (`{{ vault_db_password }}`) ne sont jamais signalées comme des secrets en clair ; seules les **constantes** le sont.
+
+Ce qui est contrôlé :
+- **configuration** : `host_key_checking = False`, `StrictHostKeyChecking=no`, `git accept_hostkey`, fichier de mot de passe Vault dans le dépôt (`.vault_pass`, `vault_password_file` ; un script client `#!` est accepté), `allow_world_readable_tmpfiles`, certificats Galaxy ignorés, `log_path` ;
+- **secrets** : `ansible_password` / `ansible_become_pass` en clair, mots de passe, jetons et en-têtes `Bearer` en clair dans les variables et les tâches, fichier `vault.yml` / `secrets.yml` non chiffré, clé privée, tâche avec un mot de passe sans `no_log: true`, secret affiché par `debug` ;
+- **tâches** : `curl | sh`, `validate_certs: false`, téléchargement HTTP ou `get_url` sans `checksum`, `disable_gpg_check` / `allow_unauthenticated` / `gpgcheck: false`, `mode: "0777"` ou `o+w` (sticky bit `1777` toléré), `NOPASSWD: ALL`, SELinux désactivé, pare-feu arrêté, `PermitRootLogin yes`, `{{ variable }}` dans `shell` sans `| quote`, `state: latest` ;
+- **inventaire** : connexion en `root`, WinRM en HTTP, `basic` ou certificat ignoré ;
+- **dépendances** : rôle ou collection sans version, sur une branche git, en plage de versions, ou téléchargé en HTTP.
+
+**Exemptions** : un commentaire `# guard:ignore ANS-T06,ANS-S06` sur la ligne au-dessus de la tâche (ou dans la tâche) ignore ces contrôles pour cette tâche (à justifier).
+
+| Objectif | Commande |
+|----------|----------|
+| Projet Ansible du dossier courant | `docker run --rm -v ${PWD}:/src:ro guard:1.0 ansible --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 ansible --path /src --fail-on HIGH` |
+| Rapport JSON | `docker run --rm -v ${PWD}:/src -v ${PWD}:/out guard:1.0 ansible --path /src --json /out/rapport-ansible.json` |
+| Liste des contrôles | `docker run --rm guard:1.0 ansible --list-checks` |
+
+Commandes de test avec un projet volontairement vulnérable : [Tester Ansible](#tester-ansible).
+
+### 8. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -249,7 +285,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 8. Tester en local avec kind (WSL / Linux)
+### 9. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -398,10 +434,68 @@ Résultat attendu :
 - installation par défaut : `ACD-V07` version (INFO), `ACD-C03` secret admin initial présent (HIGH), `ACD-C04` compte admin local (LOW), `ACD-P01` projet `default` sans restriction (HIGH), `ACD-E03` ClusterRole `*` sur `*` (MEDIUM) ;
 - après dégradation, en plus : `ACD-C06` `policy.default: role:admin` (CRITICAL), `ACD-C02` accès anonyme (HIGH), `ACD-E01` NodePort (HIGH), `ACD-C09` terminal web (MEDIUM).
 
+#### Tester Ansible
+
+Pas besoin d'hôte ni de cluster : on écrit un petit projet volontairement vulnérable dans `/tmp/ansible-demo`.
+
+```bash
+mkdir -p /tmp/ansible-demo/group_vars/all /tmp/ansible-demo/inventory && cd /tmp/ansible-demo
+
+cat > ansible.cfg <<'EOF'
+[defaults]
+inventory = inventory/hosts
+host_key_checking = False
+vault_password_file = .vault_pass
+EOF
+echo "MotDePasseVault" > .vault_pass
+
+cat > inventory/hosts <<'EOF'
+[web]
+web1 ansible_host=10.0.0.1 ansible_user=root ansible_password=Root123!
+EOF
+
+cat > group_vars/all/vault.yml <<'EOF'
+db_password: "P@ssw0rd2024"
+EOF
+
+cat > site.yml <<'EOF'
+- name: Déployer
+  hosts: web
+  tasks:
+    - name: Installer docker
+      shell: curl -fsSL https://get.docker.com | sh
+
+    - name: Télécharger un outil
+      get_url:
+        url: http://downloads.example.com/tool.tar.gz
+        dest: /opt/tool.tar.gz
+        mode: "0777"
+        validate_certs: false
+
+    - name: sudo sans mot de passe
+      lineinfile:
+        path: /etc/sudoers.d/deploy
+        line: "deploy ALL=(ALL) NOPASSWD: ALL"
+        create: true
+
+    - name: Créer l'utilisateur de la base
+      mysql_user:
+        name: app
+        password: "{{ db_password }}"
+EOF
+
+docker run --rm -v /tmp/ansible-demo:/src:ro guard:1.0 ansible --path /src
+docker run --rm -v /tmp/ansible-demo:/src:ro guard:1.0 ansible --path /src --fail-on HIGH; echo "code=$?"
+
+cd - && rm -rf /tmp/ansible-demo
+```
+
+Résultat attendu : `ANS-C02` mot de passe Vault dans le dépôt (CRITICAL, fichier et `ansible.cfg`), `ANS-C01` `host_key_checking = False` (HIGH), `ANS-S01` `ansible_password` en clair (HIGH), `ANS-S02` / `ANS-S05` `db_password` dans un `vault.yml` non chiffré (HIGH), `ANS-T01` `curl | sh` (HIGH), `ANS-T06` mode 0777 (HIGH), `ANS-T07` `NOPASSWD: ALL` (HIGH), `ANS-T02` / `ANS-T03` TLS désactivé et HTTP (MEDIUM), `ANS-S06` mot de passe sans `no_log` (MEDIUM), puis `ANS-T04` sans checksum et `ANS-I01` connexion root (LOW) ; `code=1` avec `--fail-on HIGH`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + Helm + Argo CD, avec synthèse globale
+# Docker + Kubernetes + Helm + Argo CD + Ansible (projet du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -449,12 +543,17 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `ACD-A` | Applications Argo CD | projet `default`, dépôt HTTP, secret dans les valeurs Helm, `valueFiles` hors du dépôt, namespace système |
 | `ACD-S` | Dépôts / clusters Argo CD | TLS non vérifié, dépôt HTTP |
 | `K8S-C` | Cluster | version non supportée (< 1.35), Pod Security Admission absent, namespace `default` utilisé |
+| `ANS-C` | Configuration Ansible | `host_key_checking = False`, `StrictHostKeyChecking=no`, mot de passe Vault dans le dépôt, fichiers temporaires lisibles par tous, certificats Galaxy, `log_path` |
+| `ANS-S` | Secrets Ansible | mot de passe de connexion / become en clair, secrets dans les variables et les tâches, `vault.yml` non chiffré, clé privée, `no_log` absent, `debug` d'un secret |
+| `ANS-T` | Tâches Ansible | `curl \| sh`, `validate_certs: false`, HTTP, sans checksum, GPG ignoré, 0777, `NOPASSWD: ALL`, SELinux / pare-feu, SSH affaibli, `shell` sans `quote`, `state: latest` |
+| `ANS-I` / `ANS-D` | Inventaire et dépendances | connexion root, WinRM sans TLS vérifié ; rôles et collections non épinglés ou en HTTP |
 
 ```powershell
 docker run --rm guard:1.0 docker --list-checks
 docker run --rm guard:1.0 kubernetes --list-checks
 docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
+docker run --rm guard:1.0 ansible --list-checks
 ```
 
 ## Structure du dépôt
@@ -467,7 +566,8 @@ guard/
 │   ├── docker.py       # scanner Docker (91 contrôles)
 │   ├── kubernetes.py   # scanner Kubernetes (43 contrôles)
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
-│   └── argocd.py       # scanner Argo CD (40 contrôles)
+│   ├── argocd.py       # scanner Argo CD (40 contrôles)
+│   └── ansible.py      # scanner Ansible (28 contrôles, analyse statique des playbooks, rôles, inventaires)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -490,6 +590,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Kubernetes (`scripts/kubernetes.py`)
 - [x] Scanner Helm : charts, releases et objets installés (`scripts/helm.py`)
 - [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
+- [x] Scanner Ansible : configuration, secrets, tâches, inventaires, dépendances (`scripts/ansible.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
-- [ ] Scanners suivants : Terraform, Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
+- [ ] Scanners suivants : Terraform, Vault, Prometheus, Grafana, ELK, SonarQube...
