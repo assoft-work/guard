@@ -8,11 +8,12 @@ Usage :
   guard all [options communes]                tous les produits
   guard list                                  liste des produits disponibles
 
-Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo), terraform (alias tf).
+Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo), terraform (alias tf),
+           travis-ci (alias travis, trv).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
-  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform) – répétable
+  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, Terraform, pipelines) – répétable
   --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
   --include-system      kubernetes / helm / argocd : inclure les namespaces système
   --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
@@ -22,7 +23,7 @@ Options communes (plusieurs produits / all) :
 
 Le démon Docker et le cluster Kubernetes sont audités automatiquement s'ils sont
 joignables ; sinon seuls les fichiers (--path) sont analysés pour ce produit.
-Terraform n'analyse que des fichiers : il est ignoré sans --path.
+Terraform et Travis CI n'analysent que des fichiers : ils sont ignorés sans --path.
 """
 
 from __future__ import annotations
@@ -47,8 +48,10 @@ PRODUCTS = {
                "label": "Argo CD (installation, projets, applications, dépôts)"},
     "terraform": {"script": "terraform.py", "skip_live": None,
                   "label": "Terraform (code IaC, variables, état, plans JSON)"},
+    "travis-ci": {"script": "travis-ci.py", "skip_live": None,
+                  "label": "Travis CI (.travis.yml, imports, déploiements)"},
 }
-ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform"}
+ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform", "travis": "travis-ci", "trv": "travis-ci"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
