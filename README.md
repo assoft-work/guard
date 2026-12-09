@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform)
-  - [Rapports, sévérités et codes retour](#8-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#9-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner Flux CD](#8-scanner-flux-cd)
+  - [Rapports, sévérités et codes retour](#9-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#10-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Flux CD](#tester-flux-cd) · [Terraform](#tester-terraform) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -56,6 +56,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Helm | [scripts/helm.py](scripts/helm.py) | 17 contrôles : charts (dépendances, secrets dans `values.yaml`, clés privées, format Helm 2, lint), releases installées (échec, valeurs sensibles, ancienneté, Tiller) **et objets installés par chaque release** (contrôles Kubernetes). Voir [Scanner Helm](#5-scanner-helm). |
 | Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
 | Terraform | [scripts/terraform.py](scripts/terraform.py) | 56 contrôles (analyse statique, AWS / Azure / Google Cloud) : état et backend, versions et modules, secrets (providers, ressources, `.tfvars`, variables, outputs), réseau ouvert à Internet, stockage public ou non chiffré, IAM trop large, calcul et journalisation ; code `.tf` et plans JSON. Voir [Scanner Terraform](#7-scanner-terraform). |
+| Flux CD | [scripts/fluxcd.py](scripts/fluxcd.py) | 26 contrôles : version et CVE connues, sources (HTTP, signature non vérifiée, `passCredentials`), déploiements (compte de service, namespace système, `force`, état), secrets (values, Secrets non chiffrés par SOPS, clés privées, webhooks), automatisation d'images, notifications, versions des charts, installation (multi-locataires, kubeconfig distants, récepteur exposé). Voir [Scanner Flux CD](#8-scanner-flux-cd). |
 
 ## Lancer avec Docker
 
@@ -69,6 +70,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 kubernetes [options]` (alias `k8s`) | Scanner Kubernetes seul, avec toutes ses options |
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
+| `guard:1.0 fluxcd [options]` (alias `flux`) | Scanner Flux CD seul (dépôt GitOps et installation), avec toutes ses options |
 | `guard:1.0 terraform [options]` (alias `tf`) | Scanner Terraform seul (code et plans JSON), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
@@ -77,7 +79,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 
 Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
-**Options communes** (plusieurs produits / `all`) : `--path` (répétable), `--files-only`, `--include-system` (kubernetes, helm, argocd), `--min-severity`, `--fail-on`, `--json`, `--no-color`.
+**Options communes** (plusieurs produits / `all`) : `--path` (répétable), `--files-only`, `--include-system` (kubernetes, helm, argocd, fluxcd), `--min-severity`, `--fail-on`, `--json`, `--no-color`.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
@@ -241,7 +243,40 @@ Commandes de test avec un projet volontairement vulnérable : [Tester Terraform]
 
 L'alias `tf` est accepté (`guard:1.0 tf --path /src`).
 
-### 8. Rapports, sévérités et codes retour
+### 8. Scanner Flux CD
+
+Deux sources, combinables :
+- **Dépôt GitOps** (`--path`) : `GitRepository`, `OCIRepository`, `HelmRepository`, `Bucket`, `Kustomization`, `HelmRelease`, `ImageUpdateAutomation`, `ImagePolicy`, `Receiver`, `Provider`, les composants de `flux-system` (`gotk-components.yaml`) et les `Secret` du dépôt. Aucun cluster requis.
+- **Installation dans le cluster** (détectée via les Deployments `app.kubernetes.io/part-of=flux` ou les objets `*.toolkit.fluxcd.io`) : version, options des contrôleurs, objets Flux et leur état, exposition du récepteur de webhooks.
+
+Contrôles (26, préfixe `FLX-`) :
+- **versions** : Flux antérieur à v0.29.0 (CVE-2022-24817 / 24877 / 24878, CRITICAL), version plus maintenue, version détectée (INFO) ;
+- **sources** : dépôt en `http://` / `git://` ou `insecure: true`, branche Git ou tag OCI suivi sans vérification de signature (`spec.verify`), `passCredentials: true` sur un dépôt Helm ;
+- **déploiements** : `Kustomization` / `HelmRelease` d'une équipe (hors `flux-system`, appliquant le dépôt de l'équipe) sans `serviceAccountName`, donc avec les droits cluster-admin du contrôleur ; namespace système, `force: true`, source d'un autre namespace, réconciliation suspendue, objet en échec (cluster) ;
+- **secrets** : secret en clair dans `values` ou `postBuild.substitute`, `Secret` non chiffré par SOPS dans le dépôt (HIGH), clé privée (CRITICAL), URL de webhook Slack / Teams / Discord en clair dans un `Provider` ;
+- **automatisation et notifications** : `ImageUpdateAutomation` qui pousse sur la branche suivie (sans revue), `ImagePolicy` acceptant toute version, `Provider` en HTTP, `Receiver` de type `generic` (sans signature) ;
+- **dépendances** : chart sans version, `*` ou en plage (`0.14.*`), artefact OCI `latest` ou sans référence ;
+- **installation** : verrouillage multi-locataires absent (`--no-cross-namespace-refs`, `--default-service-account`), `--insecure-kubeconfig-exec` / `--insecure-kubeconfig-tls`, `webhook-receiver` exposé en LoadBalancer / NodePort ou par un Ingress sans TLS.
+
+Les valeurs chiffrées par SOPS (`ENC[...]`, bloc `sops:`), les références (`${VAR}`, `valuesFrom`, `existingSecret`) et les Secrets ne contenant que des certificats publics ne sont pas signalés. Les `Secret` ne sont contrôlés que dans les dépôts qui contiennent des objets Flux. Côté cluster, les Secrets ne sont jamais lus.
+
+**Exemptions** : annotation `guard/ignore: "FLX-K01,FLX-R02"` sur l'objet concerné (à justifier).
+
+**Droits nécessaires** (lecture seule) : objets des groupes `source`, `kustomize`, `helm`, `notification` et `image.toolkit.fluxcd.io`, `deployments`, `services`, `ingresses`, `namespaces`.
+
+| Objectif | Commande |
+|----------|----------|
+| Dépôt GitOps uniquement (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 fluxcd --path /src --skip-cluster` |
+| Installation Flux du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 fluxcd` |
+| Cluster précis + dépôt | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 fluxcd --context mon-cluster --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 fluxcd --path /src --skip-cluster --fail-on HIGH` |
+| Liste des contrôles | `docker run --rm guard:1.0 fluxcd --list-checks` |
+
+Commandes de test avec un dépôt volontairement vulnérable et une installation Flux dans kind : [Tester Flux CD](#tester-flux-cd).
+
+L'alias `flux` est accepté (`guard:1.0 flux --path /src --skip-cluster`).
+
+### 9. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -286,7 +321,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 9. Tester en local avec kind (WSL / Linux)
+### 10. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -435,6 +470,114 @@ Résultat attendu :
 - installation par défaut : `ACD-V07` version (INFO), `ACD-C03` secret admin initial présent (HIGH), `ACD-C04` compte admin local (LOW), `ACD-P01` projet `default` sans restriction (HIGH), `ACD-E03` ClusterRole `*` sur `*` (MEDIUM) ;
 - après dégradation, en plus : `ACD-C06` `policy.default: role:admin` (CRITICAL), `ACD-C02` accès anonyme (HIGH), `ACD-E01` NodePort (HIGH), `ACD-C09` terminal web (MEDIUM).
 
+#### Tester Flux CD
+
+**1. Dépôt GitOps, sans cluster** : on écrit un dépôt volontairement vulnérable dans `/tmp/flux-demo`.
+
+```bash
+mkdir -p /tmp/flux-demo
+cat > /tmp/flux-demo/apps.yaml <<'EOF'
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: equipe-a
+  namespace: equipe-a
+spec:
+  interval: 5m
+  url: http://git.interne/equipe-a/app.git
+  ref:
+    branch: main
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: equipe-a
+  namespace: equipe-a
+spec:
+  interval: 10m
+  path: ./deploy
+  prune: true
+  targetNamespace: kube-system
+  sourceRef:
+    kind: GitRepository
+    name: equipe-a
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: bitnami
+  namespace: equipe-a
+spec:
+  interval: 1h
+  url: https://charts.bitnami.com/bitnami
+  passCredentials: true
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: redis
+  namespace: equipe-a
+spec:
+  interval: 10m
+  chart:
+    spec:
+      chart: redis
+      sourceRef:
+        kind: HelmRepository
+        name: bitnami
+  values:
+    auth:
+      password: R3disPwd2024
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Provider
+metadata:
+  name: slack
+  namespace: equipe-a
+spec:
+  type: slack
+  address: https://hooks.slack.com/services/T000/B000/XXXXXXXXXXXXXXXX
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: registry-auth
+  namespace: equipe-a
+stringData:
+  password: Regist3ryPwd
+EOF
+
+docker run --rm -v /tmp/flux-demo:/src:ro guard:1.0 fluxcd --path /src --skip-cluster
+docker run --rm -v /tmp/flux-demo:/src:ro guard:1.0 flux --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+```
+
+Résultat attendu (3 HIGH, 5 MEDIUM, 1 LOW) : `FLX-S01` mot de passe dans les `values`, `FLX-S02` Secret non chiffré et `FLX-S04` URL Slack en clair (HIGH) ; `FLX-R01` dépôt en HTTP, `FLX-R03` `passCredentials`, `FLX-K01` Kustomization d'équipe sans compte de service, `FLX-K02` déploiement dans `kube-system` et `FLX-D01` chart sans version (MEDIUM) ; `FLX-R02` branche suivie sans vérification de signature (LOW) ; `code=1` avec `--fail-on HIGH`.
+
+**2. Installation Flux dans kind** (cluster de la section précédente) :
+
+```bash
+# Installer Flux (manifeste officiel, sans la CLI flux)
+$K apply -f https://github.com/fluxcd/flux2/releases/latest/download/install.yaml
+$K -n flux-system rollout status deploy/kustomize-controller --timeout=300s
+
+# Installation par défaut
+docker run --rm --network kind $KUBE guard:1.0 fluxcd
+
+# Appliquer les objets du dépôt de démonstration, puis relancer
+$K create namespace equipe-a
+$K apply -f /tmp/flux-demo/apps.yaml
+$K -n flux-system patch svc webhook-receiver -p '{"spec":{"type":"NodePort"}}'
+docker run --rm --network kind $KUBE guard:1.0 fluxcd
+
+$K delete namespace equipe-a
+$K delete -f https://github.com/fluxcd/flux2/releases/latest/download/install.yaml
+rm -rf /tmp/flux-demo
+```
+
+Résultat attendu :
+- installation par défaut : `FLX-V03` version de Flux (INFO), `FLX-C01` verrouillage multi-locataires absent (LOW) ;
+- après application, en plus : les contrôles des objets (`FLX-R01`, `FLX-R03`, `FLX-K01`, `FLX-K02`, `FLX-S01`, `FLX-S04`, `FLX-D01`...), `FLX-K06` sources en échec (le dépôt `git.interne` n'existe pas) et `FLX-C03` `webhook-receiver` en NodePort (MEDIUM). `FLX-S02` n'apparaît pas : les Secrets du cluster ne sont pas lus.
+
 #### Tester Terraform
 
 Pas besoin de cluster ni de compte cloud : on écrit un petit projet volontairement vulnérable dans `/tmp/tf-demo`.
@@ -501,7 +644,7 @@ Résultat attendu : `TF-G01` tfstate dans le dépôt (CRITICAL), `TF-I01` politi
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + Helm + Argo CD + Terraform (code du dossier courant), avec synthèse globale
+# Docker + Kubernetes + Helm + Argo CD + Terraform + Flux CD (fichiers du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -549,6 +692,9 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `ACD-A` | Applications Argo CD | projet `default`, dépôt HTTP, secret dans les valeurs Helm, `valueFiles` hors du dépôt, namespace système |
 | `ACD-S` | Dépôts / clusters Argo CD | TLS non vérifié, dépôt HTTP |
 | `K8S-C` | Cluster | version non supportée (< 1.35), Pod Security Admission absent, namespace `default` utilisé |
+| `FLX-V` / `FLX-C` | Versions et installation Flux | Flux < v0.29.0 (CVE), version plus maintenue, verrouillage multi-locataires absent, `--insecure-kubeconfig-*`, `webhook-receiver` exposé sans TLS |
+| `FLX-R` / `FLX-D` | Sources et dépendances Flux | dépôt HTTP / `insecure`, signature non vérifiée, `passCredentials`, chart sans version figée, OCI `latest` |
+| `FLX-K` / `FLX-S` / `FLX-A` | Déploiements, secrets et automatisation Flux | sans `serviceAccountName`, namespace système, `force`, secret dans les values, Secret non chiffré (SOPS), clé privée, webhook en clair, mise à jour d'images sur la branche suivie |
 | `TF-G` | Code et état Terraform | tfstate dans le dépôt, backend local / non chiffré / HTTP, versions non contraintes, lock file absent, module non épinglé ou HTTP, provisioners, provider sans TLS, `.gitignore` |
 | `TF-S` | Secrets Terraform | identifiants dans un provider, secret en dur, `.tfvars`, variable avec `default` ou sans `sensitive`, output secret, clé privée, `user_data` |
 | `TF-N` | Réseau (cloud) | Security Group / NSG / pare-feu ouvert à Internet, HTTP en clair, TLS 1.0/1.1, IP publique, API Kubernetes managée exposée |
@@ -561,6 +707,7 @@ docker run --rm guard:1.0 docker --list-checks
 docker run --rm guard:1.0 kubernetes --list-checks
 docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
+docker run --rm guard:1.0 fluxcd --list-checks
 docker run --rm guard:1.0 terraform --list-checks
 ```
 
@@ -575,7 +722,8 @@ guard/
 │   ├── kubernetes.py   # scanner Kubernetes (43 contrôles)
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
-│   └── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   ├── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   └── fluxcd.py       # scanner Flux CD (26 contrôles, dépôt GitOps et installation)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -599,6 +747,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Helm : charts, releases et objets installés (`scripts/helm.py`)
 - [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
 - [x] Scanner Terraform : code, variables, état, plans JSON (`scripts/terraform.py`)
+- [x] Scanner Flux CD : sources, déploiements, secrets, installation (`scripts/fluxcd.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...

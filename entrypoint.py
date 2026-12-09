@@ -8,13 +8,14 @@ Usage :
   guard all [options communes]                tous les produits
   guard list                                  liste des produits disponibles
 
-Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo), terraform (alias tf).
+Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo), terraform (alias tf),
+           fluxcd (alias flux).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
-  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform) – répétable
+  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, dépôts GitOps, code Terraform) – répétable
   --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
-  --include-system      kubernetes / helm / argocd : inclure les namespaces système
+  --include-system      kubernetes / helm / argocd / fluxcd : inclure les namespaces système
   --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
   --fail-on NIV         code retour 1 si un problème >= NIV est trouvé
   --json FICHIER        rapport JSON fusionné (champ "product" ajouté)
@@ -47,8 +48,10 @@ PRODUCTS = {
                "label": "Argo CD (installation, projets, applications, dépôts)"},
     "terraform": {"script": "terraform.py", "skip_live": None,
                   "label": "Terraform (code IaC, variables, état, plans JSON)"},
+    "fluxcd": {"script": "fluxcd.py", "skip_live": "--skip-cluster", "cluster": True,
+               "label": "Flux CD (sources, Kustomizations, HelmReleases, installation)"},
 }
-ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform"}
+ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform", "flux": "fluxcd"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
