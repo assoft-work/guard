@@ -150,6 +150,8 @@ WEAK_SSHD = re.compile(r"^\s*(PermitRootLogin\s+yes|PasswordAuthentication\s+yes
                        re.I | re.M)
 DISABLE_PROTECTION_CMD = re.compile(r"\bsetenforce\s+0\b|\biptables\s+(-F|--flush)\b|\bufw\s+disable\b"
                                     r"|\bsystemctl\s+(stop|disable|mask)\s+(firewalld|ufw|nftables|iptables)\b", re.I)
+PLACEHOLDER = re.compile(r"change[_-]?(me|it|this)|replace[_-]?me|example|xxxx|todo|^<.*>$|^(password|secret|token)$",
+                         re.I)
 AUTH_HEADER = re.compile(r"^(Bearer|Basic|token)\s+(?!\{\{)[A-Za-z0-9._~+/=-]{8,}$", re.I)
 HOSTKEY_OFF = re.compile(r"StrictHostKeyChecking\s*=\s*no|UserKnownHostsFile\s*=\s*/dev/null", re.I)
 FIREWALL_SERVICES = {"firewalld", "ufw", "iptables", "nftables", "apparmor"}
@@ -275,7 +277,10 @@ def check_var(report, key: str, value, target: str, path: str) -> None:
     if CONN_PASSWORD.match(key) and value not in (None, "", VAULT) and is_secret_literal("password", value):
         report.add("ANS-S01", target, f"{path} = ****")
     elif is_secret_literal(key, value):
-        report.add("ANS-S02", target, f"{path} = ****")
+        if PLACEHOLDER.search(str(value)):
+            report.add("ANS-S02", target, f"{path} = **** (valeur d'exemple à remplacer)", "LOW")
+        else:
+            report.add("ANS-S02", target, f"{path} = ****")
     elif isinstance(value, str) and AUTH_HEADER.match(value.strip()):
         report.add("ANS-S02", target, f"{path} = {value.split()[0]} ****")
     if k in ("ansible_user", "ansible_ssh_user", "remote_user") and str(value).strip() == "root":
