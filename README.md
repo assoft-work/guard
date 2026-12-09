@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform)
-  - [Rapports, sévérités et codes retour](#8-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#9-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner Travis CI](#8-scanner-travis-ci)
+  - [Rapports, sévérités et codes retour](#9-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#10-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [Travis CI](#tester-travis-ci) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -56,6 +56,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Helm | [scripts/helm.py](scripts/helm.py) | 17 contrôles : charts (dépendances, secrets dans `values.yaml`, clés privées, format Helm 2, lint), releases installées (échec, valeurs sensibles, ancienneté, Tiller) **et objets installés par chaque release** (contrôles Kubernetes). Voir [Scanner Helm](#5-scanner-helm). |
 | Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
 | Terraform | [scripts/terraform.py](scripts/terraform.py) | 56 contrôles (analyse statique, AWS / Azure / Google Cloud) : état et backend, versions et modules, secrets (providers, ressources, `.tfvars`, variables, outputs), réseau ouvert à Internet, stockage public ou non chiffré, IAM trop large, calcul et journalisation ; code `.tf` et plans JSON. Voir [Scanner Terraform](#7-scanner-terraform). |
+| Travis CI | [scripts/travis-ci.py](scripts/travis-ci.py) | 18 contrôles (analyse statique) : injection par `eval` / `sh -c`, déploiement depuis toutes les branches, secrets en clair au lieu de `secure:`, secrets affichés, fichiers sensibles publiés, jeton dans une URL git, imports non épinglés, téléchargements HTTP, distribution en fin de vie, `curl \| sh`, TLS désactivé, absence d'analyse de sécurité. Voir [Scanner Travis CI](#8-scanner-travis-ci). |
 
 ## Lancer avec Docker
 
@@ -70,6 +71,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
 | `guard:1.0 terraform [options]` (alias `tf`) | Scanner Terraform seul (code et plans JSON), avec toutes ses options |
+| `guard:1.0 travis-ci [options]` (alias `travis`, `trv`) | Scanner Travis CI seul (`.travis.yml`), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -81,7 +83,7 @@ Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
-- Terraform n'analyse que des fichiers : il est ignoré si aucun `--path` n'est fourni ;
+- Terraform et Travis CI n'analysent que des fichiers : ils sont ignorés si aucun `--path` n'est fourni ;
 - `--files-only` force l'analyse des fichiers uniquement (CI) ;
 - une **synthèse globale** par produit est affichée à la fin, `--json` produit un **rapport fusionné** (champ `product`), et le code retour est 1 si `--fail-on` est atteint sur au moins un produit, 2 en cas d'erreur ou si aucun produit n'a pu être analysé.
 
@@ -241,7 +243,44 @@ Commandes de test avec un projet volontairement vulnérable : [Tester Terraform]
 
 L'alias `tf` est accepté (`guard:1.0 tf --path /src`).
 
-### 8. Rapports, sévérités et codes retour
+### 8. Scanner Travis CI
+
+Analyse **statique** des configurations Travis CI : aucun accès à Travis CI, aucun jeton requis.
+
+Fichiers analysés (`--path`, parcours récursif) : `.travis.yml` et les YAML du dossier `.travis/` (configurations importées localement).
+
+Contrôles (18, préfixe `TRV-`) :
+- **déclencheurs et injection** : donnée contrôlée par l'auteur d'un commit ou d'une PR (`$TRAVIS_COMMIT_MESSAGE`, `$TRAVIS_PULL_REQUEST_BRANCH`...) passée à `eval` ou `sh -c` (HIGH ; MEDIUM pour `$TRAVIS_BRANCH` / `$TRAVIS_TAG`), déploiement depuis toutes les branches (`on: all_branches: true`) ;
+- **secrets** : secret en clair (`env`, `deploy`, `addons`, `notifications` Slack, ligne de commande) au lieu d'une valeur chiffrée `secure:`, clé privée (CRITICAL), secret ou environnement complet affiché, fichier sensible publié (`addons.artifacts`, `deploy.local_dir` / `file`), jeton inséré dans une URL git (`https://$GH_TOKEN@github.com/...`) ;
+- **dépendances** : configuration partagée importée (`import:`) sans `@ref` ou sur une branche, paquets téléchargés en HTTP (sources apt, `--index-url http://`, registre npm), distribution en fin de vie (`dist: precise / trusty / xenial / bionic`), fournisseur de déploiement `edge: true` ;
+- **exécution** : `curl | sh`, TLS désactivé, `--privileged` / `docker.sock`, analyse de sécurité dans `allow_failures` ou suivie de `|| true`, webhook en HTTP, YAML invalide ;
+- **pipeline** : aucune analyse de sécurité (addon SonarCloud, Snyk, gitleaks, trivy, semgrep, guard...).
+
+Les valeurs chiffrées (`secure: "..."`) et les références (`$GITHUB_TOKEN`) ne sont jamais signalées comme des secrets ; une valeur d'exemple (`changeme`, `example`...) est signalée en LOW. Une variable de Travis simplement utilisée dans une commande (`git checkout "$TRAVIS_BRANCH"`) n'est pas signalée : seul son passage à `eval` / `sh -c` permet une injection.
+
+**Exemptions** : un commentaire `# guard:ignore TRV-D03,TRV-R04` sur la ligne concernée ou la ligne au-dessus ignore ces contrôles (à justifier).
+
+| Objectif | Commande |
+|----------|----------|
+| Configuration du dépôt courant | `docker run --rm -v ${PWD}:/src:ro guard:1.0 travis-ci --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 travis-ci --path /src --fail-on HIGH` |
+| Rapport JSON | `docker run --rm -v ${PWD}:/src -v ${PWD}:/out guard:1.0 travis-ci --path /src --json /out/rapport-trv.json` |
+| Liste des contrôles | `docker run --rm guard:1.0 travis-ci --list-checks` |
+
+Exemple d'étape dans `.travis.yml` (service Docker activé) :
+
+```yaml
+services:
+  - docker
+script:
+  - docker run --rm -v "$TRAVIS_BUILD_DIR":/src:ro guard:1.0 travis-ci --path /src --fail-on HIGH
+```
+
+Commandes de test avec une configuration volontairement vulnérable : [Tester Travis CI](#tester-travis-ci).
+
+Les alias `travis` et `trv` sont acceptés (`guard:1.0 travis --path /src`).
+
+### 9. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -286,7 +325,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 9. Tester en local avec kind (WSL / Linux)
+### 10. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -498,10 +537,54 @@ rm -rf /tmp/tf-demo
 
 Résultat attendu : `TF-G01` tfstate dans le dépôt (CRITICAL), `TF-I01` politique `*` sur `*` (CRITICAL), `TF-N02` SSH ouvert à Internet (HIGH), `TF-D01` bucket public (HIGH), `TF-D03` base publique (HIGH), `TF-S02` mot de passe en dur (HIGH), `TF-S04` / `TF-S05` variable secrète avec `default` et sans `sensitive` (HIGH / MEDIUM), `TF-G02` backend S3 sans `encrypt` (MEDIUM), `TF-D04` base non chiffrée et `TF-C01` IMDSv1 (MEDIUM), puis les contrôles LOW (versions, lock file, `deletion_protection`) ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester Travis CI
+
+Pas besoin de compte Travis CI : on écrit une configuration volontairement vulnérable dans `/tmp/trv-demo`.
+
+```bash
+mkdir -p /tmp/trv-demo
+cat > /tmp/trv-demo/.travis.yml <<'EOF'
+language: node_js
+dist: xenial
+import:
+  - source: mon-org/travis-config:base.yml@develop
+
+env:
+  global:
+    - API_TOKEN=a1b2c3d4e5f6g7h8
+
+before_install:
+  - curl -sSL https://get.example.com/install.sh | bash
+script:
+  - eval "echo $TRAVIS_COMMIT_MESSAGE"
+  - curl -k https://registry.interne/api/ping
+  - npm test
+after_success:
+  - git push https://$GH_TOKEN@github.com/mon-org/site.git gh-pages
+
+deploy:
+  provider: s3
+  bucket: mon-bucket
+  local_dir: infra/terraform.tfstate
+  on:
+    all_branches: true
+
+notifications:
+  webhooks: http://hooks.example.com/travis
+EOF
+
+docker run --rm -v /tmp/trv-demo:/src:ro guard:1.0 travis-ci --path /src
+docker run --rm -v /tmp/trv-demo:/src:ro guard:1.0 trv --path /src --fail-on HIGH; echo "code=$?"
+
+rm -rf /tmp/trv-demo
+```
+
+Résultat attendu (3 HIGH, 4 MEDIUM, 4 LOW) : `TRV-T01` `eval` du message de commit, `TRV-S01` `API_TOKEN` en clair et `TRV-R01` `curl | bash` (HIGH) ; `TRV-T02` déploiement depuis toutes les branches, `TRV-S04` `terraform.tfstate` publié sur S3, `TRV-D01` import sur la branche `develop` et `TRV-R02` `curl -k` (MEDIUM) ; `TRV-S05` jeton dans l'URL git, `TRV-D03` `dist: xenial`, `TRV-R05` webhook en HTTP et `TRV-C01` aucune analyse de sécurité (LOW) ; `code=1` avec `--fail-on HIGH`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + Helm + Argo CD + Terraform (code du dossier courant), avec synthèse globale
+# Docker + Kubernetes + Helm + Argo CD + Terraform + Travis CI (fichiers du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -554,6 +637,8 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `TF-N` | Réseau (cloud) | Security Group / NSG / pare-feu ouvert à Internet, HTTP en clair, TLS 1.0/1.1, IP publique, API Kubernetes managée exposée |
 | `TF-D` | Données (cloud) | bucket public, base publique, chiffrement au repos et en transit, sauvegardes, suppression, rotation KMS, versioning |
 | `TF-I` | IAM (cloud) | `*` sur `*`, `service:*`, `Principal "*"`, `AdministratorAccess`, clés longue durée, `roles/owner`, `Owner` Azure |
+| `TRV-T` / `TRV-S` | Déclencheurs et secrets Travis CI | `eval` / `sh -c` sur `$TRAVIS_COMMIT_MESSAGE` ou la branche, déploiement depuis toutes les branches, secret en clair au lieu de `secure:`, clé privée, secret affiché, fichier sensible publié, jeton dans une URL git |
+| `TRV-D` / `TRV-R` / `TRV-C` | Dépendances, exécution et analyse | import non épinglé, téléchargement HTTP, `dist` en fin de vie, `edge: true`, `curl \| sh`, TLS désactivé, `--privileged`, analyse non bloquante, webhook HTTP, aucune analyse de sécurité |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
 
 ```powershell
@@ -562,6 +647,7 @@ docker run --rm guard:1.0 kubernetes --list-checks
 docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
 docker run --rm guard:1.0 terraform --list-checks
+docker run --rm guard:1.0 travis-ci --list-checks
 ```
 
 ## Structure du dépôt
@@ -575,7 +661,8 @@ guard/
 │   ├── kubernetes.py   # scanner Kubernetes (43 contrôles)
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
-│   └── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   ├── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   └── travis-ci.py    # scanner Travis CI (18 contrôles, analyse statique de .travis.yml)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -599,6 +686,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Helm : charts, releases et objets installés (`scripts/helm.py`)
 - [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
 - [x] Scanner Terraform : code, variables, état, plans JSON (`scripts/terraform.py`)
+- [x] Scanner Travis CI : configuration, imports, déploiements (`scripts/travis-ci.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
