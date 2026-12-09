@@ -8,13 +8,14 @@ Usage :
   guard all [options communes]                tous les produits
   guard list                                  liste des produits disponibles
 
-Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo), terraform (alias tf).
+Produits : docker, kubernetes (alias k8s), openshift (alias ocp), helm, argocd (alias argo),
+           terraform (alias tf).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
   --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform) – répétable
   --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
-  --include-system      kubernetes / helm / argocd : inclure les namespaces système
+  --include-system      kubernetes / openshift / helm / argocd : inclure les namespaces système
   --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
   --fail-on NIV         code retour 1 si un problème >= NIV est trouvé
   --json FICHIER        rapport JSON fusionné (champ "product" ajouté)
@@ -41,6 +42,8 @@ PRODUCTS = {
                "label": "Docker (Dockerfiles, démon, conteneurs, images)"},
     "kubernetes": {"script": "kubernetes.py", "skip_live": "--skip-cluster", "cluster": True,
                    "label": "Kubernetes (manifests, charts Helm rendus, cluster)"},
+    "openshift": {"script": "openshift.py", "skip_live": "--skip-cluster", "cluster": True,
+                  "label": "OpenShift (SCC, Routes, OAuth, configuration du cluster, builds)"},
     "helm": {"script": "helm.py", "skip_live": "--skip-cluster", "cluster": True,
              "label": "Helm (charts, releases installées et leurs objets)"},
     "argocd": {"script": "argocd.py", "skip_live": "--skip-cluster", "cluster": True,
@@ -48,7 +51,8 @@ PRODUCTS = {
     "terraform": {"script": "terraform.py", "skip_live": None,
                   "label": "Terraform (code IaC, variables, état, plans JSON)"},
 }
-ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform"}
+ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
+           "ocp": "openshift", "okd": "openshift"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
