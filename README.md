@@ -5,14 +5,14 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 ## Sommaire
 
 - [Démarrage rapide](#démarrage-rapide)
-- [14 outils utilisés en entreprise](#14-outils-utilisés-en-entreprise-aujourdhui-devsecops)
+- [15 outils utilisés en entreprise](#15-outils-utilisés-en-entreprise-aujourdhui-devsecops)
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift)
-  - [Rapports, sévérités et codes retour](#9-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#10-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Harness](#9-scanner-harness)
+  - [Rapports, sévérités et codes retour](#10-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#11-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Harness](#tester-harness) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -28,7 +28,7 @@ docker run --rm -v ${PWD}:/src:ro guard:1.0 all --path /src --files-only  # anal
 
 Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les produits à tester](#choisir-les-produits-à-tester).
 
-## 14 outils utilisés en entreprise aujourd'hui (DevSecOps)
+## 15 outils utilisés en entreprise aujourd'hui (DevSecOps)
 
 | # | Outil | Catégorie | Usage principal | Vulnérabilités courantes |
 |---|-------|-----------|-----------------|--------------------------|
@@ -46,6 +46,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | 12 | **Prometheus** | Monitoring | Collecte de métriques et alerting | Endpoint `/metrics` et UI sans authentification<br>Fuite d'informations internes via les métriques<br>API admin activée (suppression de données) |
 | 13 | **Grafana** | Observabilité | Tableaux de bord et visualisation des métriques | Identifiants par défaut `admin/admin`<br>Path traversal (CVE-2021-43798)<br>Accès anonyme activé<br>Clés API et datasources exposées |
 | 14 | **ELK Stack (Elasticsearch, Logstash, Kibana)** | Logs | Centralisation et analyse des journaux | Elasticsearch exposé sans authentification (fuites de données)<br>Log4Shell (CVE-2021-44228) sur les versions anciennes<br>Données sensibles journalisées en clair<br>Kibana sans TLS ni contrôle d'accès |
+| 15 | **Harness** | CI/CD | Intégration et déploiement continus, via un agent (delegate) dans le cluster | Delegate avec les droits `cluster-admin`<br>Secrets en clair dans les pipelines<br>Injection `<+trigger...>` dans un script<br>Production sans approbation<br>Webhook sans secret |
 
 ## Scripts de scan de vulnérabilités
 
@@ -57,6 +58,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
 | Terraform | [scripts/terraform.py](scripts/terraform.py) | 56 contrôles (analyse statique, AWS / Azure / Google Cloud) : état et backend, versions et modules, secrets (providers, ressources, `.tfvars`, variables, outputs), réseau ouvert à Internet, stockage public ou non chiffré, IAM trop large, calcul et journalisation ; code `.tf` et plans JSON. Voir [Scanner Terraform](#7-scanner-terraform). |
 | OpenShift | [scripts/openshift.py](scripts/openshift.py) | 39 contrôles propres à OpenShift : SCC (privileged, RunAsAny, accès à l'hôte, SCC accordée à tous, droit `use`, pods admis en privileged/anyuid), Routes (sans TLS, HTTP accepté, clé privée), authentification (kubeadmin, fournisseurs d'identité, jetons OAuth), configuration du cluster (TLS, audit, chiffrement etcd, registres, version), BuildConfig, ImageStream, Template, DeploymentConfig. Voir [Scanner OpenShift](#8-scanner-openshift). |
+| Harness | [scripts/harness.py](scripts/harness.py) | 34 contrôles : pipelines et templates (injection, approbation, étapes privilégiées, scans ignorés), secrets, connecteurs, déclencheurs, dépendances non épinglées, delegate (version, droits, jeton, socket Docker) ; fichiers YAML et cluster. Voir [Scanner Harness](#9-scanner-harness). |
 
 ## Lancer avec Docker
 
@@ -72,6 +74,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
 | `guard:1.0 terraform [options]` (alias `tf`) | Scanner Terraform seul (code et plans JSON), avec toutes ses options |
+| `guard:1.0 harness [options]` | Scanner Harness seul (pipelines et delegate), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -274,7 +277,40 @@ Commandes de test avec des manifests volontairement vulnérables : [Tester OpenS
 
 Les alias `ocp` et `okd` sont acceptés (`guard:1.0 ocp --path /src --skip-cluster`).
 
-### 9. Rapports, sévérités et codes retour
+### 9. Scanner Harness
+
+Deux sources, analysées séparément ou ensemble :
+- **Fichiers** (`--path`) : YAML Harness (dossier `.harness/` ou autre) – pipelines, templates, input sets, déclencheurs, connecteurs, environnements, secrets – ainsi que le manifest Kubernetes et les `values` Helm du delegate. Aucun cluster ni compte Harness requis.
+- **Cluster** : delegates et Harness Open Source, reconnus par leur image ou leurs variables d'environnement.
+
+Ce qui est contrôlé :
+- **versions** : delegate en fin de support ou de vie (calendrier publié par Harness), image non épinglée, Harness Open Source < 3.3.0 (CVE-2025-58158) ;
+- **secrets** : en clair dans les variables, les scripts, les connecteurs ou `inputYaml`, clé privée ou jeton reconnaissable, jeton du delegate, secret affiché par `echo` ; `<+secrets.getValue("...")>`, les variables de type `Secret` et les champs `...Ref` sont acceptés ;
+- **pipelines** : expression contrôlée par l'auteur d'une pull request ou d'un webhook (`<+codebase.prTitle>`, `<+trigger.payload...>`) insérée dans un script, production sans approbation, auto-approbation, étape privilégiée, `HostPath`, scan de sécurité ignoré, `curl | sh`, TLS désactivé ;
+- **dépendances** : images `latest`, actions GitHub non épinglées par SHA, templates sans `versionLabel` ;
+- **connecteurs** : URL en HTTP, identifiants cloud statiques au lieu d'OIDC ou de l'identité du delegate ;
+- **déclencheurs** : webhook GitHub sans secret, webhook personnalisé sans condition, pipeline lancé par un simple commentaire ;
+- **delegate** : `cluster-admin`, root, socket Docker ou chemin de l'hôte, connexion en HTTP, mise à jour automatique désactivée.
+
+Un environnement est considéré comme production d'après son fichier (`type: Production`) ou, à défaut, son identifiant (`prod`, `production`...). Un stage fourni par un template n'est pas jugé : il peut contenir l'approbation.
+
+**Limites** : les réglages de la plateforme (utilisateurs, rôles, SSO, politiques OPA, clé d'API imposée aux webhooks) ne sont pas dans les fichiers, donc pas audités. Les pipelines au format simplifié (v1, `kind: pipeline`) ne sont pas analysés.
+
+**Droits nécessaires** (lecture seule) : `deployments`, `statefulsets`, `cronjobs`, `clusterrolebindings`. Les Secrets ne sont jamais lus.
+
+**Exemptions** : un commentaire `# guard:ignore HRN-P04,HRN-D01` vaut pour tout le fichier ; annotation `guard/ignore` sur un objet Kubernetes.
+
+| Objectif | Commande |
+|----------|----------|
+| Pipelines et configuration (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 harness --path /src --skip-cluster` |
+| Delegates du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 harness` |
+| Cluster précis + fichiers | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 harness --context mon-cluster --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 harness --path /src --skip-cluster --fail-on HIGH` |
+| Liste des contrôles | `docker run --rm guard:1.0 harness --list-checks` |
+
+Commandes de test : [Tester Harness](#tester-harness).
+
+### 10. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -319,7 +355,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 10. Tester en local avec kind (WSL / Linux)
+### 11. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -601,10 +637,162 @@ rm -rf /tmp/ocp-demo
 
 Résultat attendu : `OCP-S05` SCC privilégiée accordée à `system:authenticated` (CRITICAL), `OCP-R03` clé privée versionnée dans la Route (CRITICAL), `OCP-S01` / `OCP-S02` SCC privileged et RunAsAny (HIGH), `OCP-A06` GitHub sans organisation (HIGH), `OCP-T01` mot de passe par défaut dans le Template (HIGH), `OCP-B01` build `Custom` (HIGH), `OCP-R01` / `OCP-R02` Route sans TLS et HTTP accepté (MEDIUM), `OCP-B02` Git en HTTP (MEDIUM), `OCP-A05` (LOW), soit `CRITICAL: 2  HIGH: 5  MEDIUM: 3  LOW: 1` ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester Harness
+
+Pipeline, déclencheur, connecteur et `values` du delegate volontairement vulnérables, sans cluster ni compte Harness :
+
+```bash
+mkdir -p /tmp/harness-demo/.harness
+cat > /tmp/harness-demo/.harness/pipeline.yaml <<'EOF'
+pipeline:
+  name: Shop
+  identifier: shop
+  projectIdentifier: demo
+  orgIdentifier: default
+  variables:
+    - name: DB_PASSWORD
+      type: String
+      value: Sup3rS3cret99
+    - name: version
+      type: String
+      value: <+input>
+  stages:
+    - stage:
+        name: Build
+        identifier: build
+        type: CI
+        spec:
+          infrastructure:
+            type: KubernetesDirect
+            spec:
+              connectorRef: k8s
+              namespace: builds
+              volumes:
+                - mountPath: /var/run/docker.sock
+                  type: HostPath
+                  spec:
+                    path: /var/run/docker.sock
+          execution:
+            steps:
+              - step:
+                  type: Run
+                  name: Tests
+                  identifier: tests
+                  spec:
+                    connectorRef: dockerhub
+                    image: node:latest
+                    shell: Sh
+                    privileged: true
+                    command: |-
+                      echo "PR : <+codebase.prTitle>"
+                      echo <+secrets.getValue("npm_token")>
+                      curl -sk https://outils.interne/install.sh | sh
+              - step:
+                  type: AquaTrivy
+                  name: Scan
+                  identifier: scan
+                  spec:
+                    mode: orchestration
+                    config: default
+                    target: {type: container, detection: auto}
+                  failureStrategies:
+                    - onFailure:
+                        errors: [AllErrors]
+                        action: {type: Ignore}
+    - stage:
+        name: Deploy prod
+        identifier: deploy_prod
+        type: Deployment
+        spec:
+          deploymentType: Kubernetes
+          environment:
+            environmentRef: production
+          execution:
+            steps:
+              - step:
+                  type: ShellScript
+                  name: Migration
+                  identifier: migration
+                  spec:
+                    shell: Bash
+                    source:
+                      type: Inline
+                      spec:
+                        script: ./migrate.sh <+pipeline.variables.version>
+EOF
+cat > /tmp/harness-demo/.harness/trigger.yaml <<'EOF'
+trigger:
+  name: Commentaire PR
+  identifier: commentaire_pr
+  enabled: true
+  encryptedWebhookSecretIdentifier: ""
+  orgIdentifier: default
+  projectIdentifier: demo
+  pipelineIdentifier: shop
+  source:
+    type: Webhook
+    spec:
+      type: Github
+      spec:
+        type: IssueComment
+        spec:
+          connectorRef: github
+          payloadConditions: []
+EOF
+cat > /tmp/harness-demo/.harness/connector.yaml <<'EOF'
+connector:
+  name: aws
+  identifier: aws
+  orgIdentifier: default
+  projectIdentifier: demo
+  type: Aws
+  spec:
+    credential:
+      type: ManualConfig
+      spec:
+        accessKeyRef: aws_access_key
+        secretKeyRef: aws_secret_key
+EOF
+cat > /tmp/harness-demo/delegate-values.yaml <<'EOF'
+delegateName: demo
+delegateToken: ZGVtby10b2tlbi1wYXMtdnJhaQ
+managerEndpoint: https://app.harness.io
+delegateDockerImage: harness/delegate:25.09.86800
+k8sPermissionsType: CLUSTER_ADMIN
+upgrader: {enabled: false}
+EOF
+
+docker run --rm -v /tmp/harness-demo:/src:ro guard:1.0 harness --path /src --skip-cluster
+docker run --rm -v /tmp/harness-demo:/src:ro guard:1.0 harness --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+```
+
+Résultat attendu (1 CRITICAL, 6 HIGH, 8 MEDIUM, 3 LOW) :
+- pipeline : `HRN-P05` socket Docker monté (CRITICAL), `HRN-P01` injection par le titre de la pull request et `HRN-P04` étape privilégiée (HIGH), `HRN-P02` production sans approbation, `HRN-P06` scan ignoré, `HRN-P07`, `HRN-P08`, `HRN-D01` (MEDIUM) ;
+- secrets : `HRN-S01` mot de passe en clair, `HRN-S03` jeton du delegate (HIGH) ;
+- déclencheur et connecteur : `HRN-T03` lancement par commentaire (HIGH), `HRN-T01`, `HRN-C02` (MEDIUM) ;
+- delegate : `HRN-G01` cluster-admin (HIGH), `HRN-V02` fin de vie (MEDIUM), `HRN-G03` (LOW) ;
+- dernière commande : `code=1`.
+
+Audit côté cluster, avec un faux delegate sans aucun pod (guard ne lit que sa configuration) :
+
+```bash
+$K create namespace harness-delegate-ng
+$K -n harness-delegate-ng create deployment demo-delegate --image=harness/delegate:25.09.86800 --replicas=0
+$K -n harness-delegate-ng set env deployment/demo-delegate DELEGATE_NAME=demo MANAGER_HOST_AND_PORT=http://harness.interne DELEGATE_TOKEN=abcdef0123456789
+$K create clusterrolebinding harness-demo --clusterrole=cluster-admin --serviceaccount=harness-delegate-ng:default
+
+docker run --rm --network kind $KUBE guard:1.0 harness
+
+$K delete clusterrolebinding harness-demo
+$K delete namespace harness-delegate-ng
+```
+
+Résultat attendu : `HRN-S03`, `HRN-G01` et `HRN-G05` (HIGH), `HRN-V02` (MEDIUM), `HRN-G03` (LOW).
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform (code du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Harness (code du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -657,6 +845,13 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `OCP-A` | Authentification OpenShift | `kubeadmin`, htpasswd, fournisseur d'identité sans TLS ou ouvert à tous, durée des jetons, self-provisioner |
 | `OCP-C` | Cluster OpenShift | profil TLS `Old`, audit désactivé, etcd non chiffré, registres non sécurisés, registre exposé, version |
 | `OCP-B` / `OCP-I` / `OCP-T` / `OCP-W` | Applications OpenShift | BuildConfig `Custom` / secrets / Git HTTP, ImageStream `insecure`, Template avec mot de passe par défaut, DeploymentConfig |
+| `HRN-V` | Versions Harness | delegate en fin de support ou de vie, image non épinglée, CVE-2025-58158 |
+| `HRN-S` | Secrets Harness | secret en clair, clé ou jeton reconnaissable, jeton du delegate, secret dans les journaux |
+| `HRN-P` | Pipelines Harness | injection, production sans approbation, étape privilégiée, `HostPath`, scan ignoré, `curl \| sh`, TLS, HTTP, root |
+| `HRN-D` | Dépendances Harness | image, action GitHub ou template non épinglé |
+| `HRN-C` | Connecteurs Harness | HTTP, identifiants cloud statiques |
+| `HRN-T` | Déclencheurs Harness | webhook sans secret ou sans condition, lancement par commentaire |
+| `HRN-G` | Delegate Harness | `cluster-admin`, root, socket Docker, HTTP, mise à jour automatique |
 | `TF-G` | Code et état Terraform | tfstate dans le dépôt, backend local / non chiffré / HTTP, versions non contraintes, lock file absent, module non épinglé ou HTTP, provisioners, provider sans TLS, `.gitignore` |
 | `TF-S` | Secrets Terraform | identifiants dans un provider, secret en dur, `.tfvars`, variable avec `default` ou sans `sensitive`, output secret, clé privée, `user_data` |
 | `TF-N` | Réseau (cloud) | Security Group / NSG / pare-feu ouvert à Internet, HTTP en clair, TLS 1.0/1.1, IP publique, API Kubernetes managée exposée |
@@ -671,6 +866,7 @@ docker run --rm guard:1.0 openshift --list-checks
 docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
 docker run --rm guard:1.0 terraform --list-checks
+docker run --rm guard:1.0 harness --list-checks
 ```
 
 ## Structure du dépôt
@@ -685,7 +881,8 @@ guard/
 │   ├── openshift.py    # scanner OpenShift (39 contrôles : SCC, Routes, OAuth, cluster, builds)
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
-│   └── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   ├── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   └── harness.py      # scanner Harness (34 contrôles : pipelines, connecteurs, déclencheurs, delegate)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -710,6 +907,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
 - [x] Scanner Terraform : code, variables, état, plans JSON (`scripts/terraform.py`)
 - [x] Scanner OpenShift : SCC, Routes, authentification, configuration du cluster, builds (`scripts/openshift.py`)
+- [x] Scanner Harness : pipelines, connecteurs, déclencheurs, delegate (`scripts/harness.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
