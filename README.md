@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift)
-  - [Rapports, sévérités et codes retour](#9-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#10-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Prometheus](#9-scanner-prometheus)
+  - [Rapports, sévérités et codes retour](#10-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#11-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Prometheus](#tester-prometheus) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -57,6 +57,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
 | Terraform | [scripts/terraform.py](scripts/terraform.py) | 56 contrôles (analyse statique, AWS / Azure / Google Cloud) : état et backend, versions et modules, secrets (providers, ressources, `.tfvars`, variables, outputs), réseau ouvert à Internet, stockage public ou non chiffré, IAM trop large, calcul et journalisation ; code `.tf` et plans JSON. Voir [Scanner Terraform](#7-scanner-terraform). |
 | OpenShift | [scripts/openshift.py](scripts/openshift.py) | 39 contrôles propres à OpenShift : SCC (privileged, RunAsAny, accès à l'hôte, SCC accordée à tous, droit `use`, pods admis en privileged/anyuid), Routes (sans TLS, HTTP accepté, clé privée), authentification (kubeadmin, fournisseurs d'identité, jetons OAuth), configuration du cluster (TLS, audit, chiffrement etcd, registres, version), BuildConfig, ImageStream, Template, DeploymentConfig. Voir [Scanner OpenShift](#8-scanner-openshift). |
+| Prometheus | [scripts/prometheus.py](scripts/prometheus.py) | 29 contrôles de la supervision (Prometheus, Alertmanager, exporters) : CVE, accès sans authentification, API d'administration, exposition, droits sur les Secrets, identifiants en clair, alertes sans destinataire ; `values` Helm, Flux, Argo CD, opérateur, manifests et cluster. Voir [Scanner Prometheus](#9-scanner-prometheus). |
 
 ## Lancer avec Docker
 
@@ -72,6 +73,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
 | `guard:1.0 terraform [options]` (alias `tf`) | Scanner Terraform seul (code et plans JSON), avec toutes ses options |
+| `guard:1.0 prometheus [options]` (alias `prom`, `alertmanager`) | Scanner Prometheus et Alertmanager, avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -274,7 +276,38 @@ Commandes de test avec des manifests volontairement vulnérables : [Tester OpenS
 
 Les alias `ocp` et `okd` sont acceptés (`guard:1.0 ocp --path /src --skip-cluster`).
 
-### 9. Rapports, sévérités et codes retour
+### 9. Scanner Prometheus
+
+Audite **Prometheus** (métriques), **Alertmanager** (alertes) et les composants installés avec eux (opérateur, Pushgateway, kube-state-metrics, node-exporter). Deux sources, analysées séparément ou ensemble :
+- **Fichiers** (`--path`) : `values` des charts `kube-prometheus-stack` et `prometheus`, HelmRelease Flux, Application Argo CD, `prometheus.yml`, `alertmanager.yml`, ressources de l'opérateur (`Prometheus`, `Alertmanager`, `ServiceMonitor`...), manifests. Aucun cluster requis.
+- **Cluster** : installation en place, reconnue par ses images.
+
+Ce qui est contrôlé :
+- **versions** : CVE-2026-42154, CVE-2026-42151 et CVE-2022-46146 (Prometheus), GHSA-w5g2-x24w-p3fq et CVE-2023-40577 (Alertmanager), version qui ne reçoit plus de correctifs, image non épinglée ; la version est déduite de celle du chart si aucun tag n'est indiqué ;
+- **accès** : absence d'authentification et de NetworkPolicy, API d'administration, API lifecycle, réception de métriques ouverte ;
+- **exposition** : LoadBalancer, NodePort, Ingress ou HTTPRoute sans authentification (CRITICAL si l'API d'administration est ouverte), TLS absent ;
+- **droits** : lecture de tous les Secrets du cluster, `nodes/proxy`, conteneur root ou privilégié ;
+- **secrets** : identifiants en clair (scrape, remote_write, SMTP, Slack, PagerDuty), clé privée ;
+- **échanges** : TLS non vérifié, envoi en HTTP, e-mails sans TLS, fichiers de Prometheus lisibles par un ServiceMonitor ;
+- **continuité** : métriques ou silences sur un volume temporaire, alertes sans destinataire.
+
+Une authentification est reconnue si elle passe par un proxy en sidecar (oauth2-proxy, kube-rbac-proxy...), `--web.config.file`, `listenLocal: true` ou les annotations de l'Ingress (`auth-url`, `auth-type`, middlewares Traefik).
+
+**Droits nécessaires** (lecture seule) : `deployments`, `statefulsets`, `daemonsets`, `services`, `ingresses`, `networkpolicies`, `configmaps`, `clusterroles`, `clusterrolebindings`, et si elles existent `prometheuses`, `alertmanagers`, `servicemonitors`, `podmonitors`, `httproutes`. Les Secrets ne sont jamais lus ; si la configuration d'Alertmanager s'y trouve (cas de l'opérateur), `PRM-I02` (INFO) le signale. Les namespaces `openshift-*` sont ignorés, sauf avec `--include-system`.
+
+**Exemptions** : un commentaire `# guard:ignore PRM-A01,PRM-K01` vaut pour tout le fichier ; annotation `guard/ignore` sur un objet Kubernetes.
+
+| Objectif | Commande |
+|----------|----------|
+| Configuration versionnée (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 prometheus --path /src --skip-cluster` |
+| Prometheus du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 prometheus` |
+| Cluster précis + fichiers | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 prometheus --context mon-cluster --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 prometheus --path /src --skip-cluster --fail-on HIGH` |
+| Liste des contrôles | `docker run --rm guard:1.0 prometheus --list-checks` |
+
+Commandes de test, avec une installation rapide dans kind : [Tester Prometheus](#tester-prometheus).
+
+### 10. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -319,7 +352,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 10. Tester en local avec kind (WSL / Linux)
+### 11. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -601,10 +634,75 @@ rm -rf /tmp/ocp-demo
 
 Résultat attendu : `OCP-S05` SCC privilégiée accordée à `system:authenticated` (CRITICAL), `OCP-R03` clé privée versionnée dans la Route (CRITICAL), `OCP-S01` / `OCP-S02` SCC privileged et RunAsAny (HIGH), `OCP-A06` GitHub sans organisation (HIGH), `OCP-T01` mot de passe par défaut dans le Template (HIGH), `OCP-B01` build `Custom` (HIGH), `OCP-R01` / `OCP-R02` Route sans TLS et HTTP accepté (MEDIUM), `OCP-B02` Git en HTTP (MEDIUM), `OCP-A05` (LOW), soit `CRITICAL: 2  HIGH: 5  MEDIUM: 3  LOW: 1` ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester Prometheus
+
+`values` volontairement vulnérables, sans cluster :
+
+```bash
+mkdir -p /tmp/prom-demo
+cat > /tmp/prom-demo/values.yaml <<'EOF'
+# Chart kube-prometheus-stack
+prometheus:
+  service: {type: NodePort}
+  prometheusSpec:
+    image: {tag: v2.52.0}
+    enableAdminAPI: true
+    enableRemoteWriteReceiver: true
+    serviceMonitorSelectorNilUsesHelmValues: false
+    remoteWrite:
+      - url: http://metriques.exemple.fr/api/v1/push
+        tlsConfig: {insecureSkipVerify: true}
+alertmanager:
+  ingress: {enabled: true, hosts: [alertes.exemple.fr]}
+  alertmanagerSpec:
+    image: {tag: v0.27.0}
+  config:
+    global: {smtp_require_tls: false, smtp_auth_password: P4ssMail2026}
+    route: {receiver: "null"}
+    receivers: [{name: "null"}]
+EOF
+
+docker run --rm -v /tmp/prom-demo:/src:ro guard:1.0 prometheus --path /src --skip-cluster
+docker run --rm -v /tmp/prom-demo:/src:ro guard:1.0 prometheus --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+```
+
+Résultat attendu (1 CRITICAL, 5 HIGH, 11 MEDIUM, 1 LOW) : `PRM-E01` Prometheus exposé avec son API d'administration (CRITICAL), `PRM-E02` Alertmanager exposé, `PRM-S01` mot de passe SMTP en clair, `PRM-V01` et `PRM-V03` versions vulnérables (HIGH), `PRM-K03` alertes sans destinataire ; dernière commande : `code=1`.
+
+Vraie installation dans kind, supprimée après le test (`helm` vient de l'image guard) :
+
+```bash
+# helm et kubectl de l'image guard, branchés sur le cluster kind
+H="docker run --rm -i --network kind $KUBE -e HOME=/tmp --entrypoint sh guard:1.0"
+
+# 1. Installer
+$H <<'EOF'
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm install prom prometheus-community/prometheus --version 25.21.0 -n guard-prom --create-namespace --wait --timeout 5m -f - <<'YAML'
+server:
+  service: {type: NodePort}
+  persistentVolume: {enabled: false}
+  extraFlags: [web.enable-lifecycle, web.enable-admin-api]
+alertmanager:
+  persistence: {enabled: false}
+prometheus-node-exporter: {enabled: false}
+prometheus-pushgateway: {enabled: false}
+YAML
+EOF
+
+# 2. Scanner
+docker run --rm --network kind $KUBE guard:1.0 prometheus
+
+# 3. Désinstaller
+$H -c 'helm uninstall prom -n guard-prom'
+$K delete namespace guard-prom
+```
+
+Résultat attendu : 1 CRITICAL, 5 HIGH, 5 MEDIUM, 3 LOW : `PRM-E01` (CRITICAL), `PRM-A03` API d'administration, `PRM-R01` lecture de tous les Secrets par kube-state-metrics et `PRM-R02` `nodes/proxy` (droits par défaut du chart), `PRM-V01` et `PRM-V03` versions vulnérables (HIGH).
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform (code du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Prometheus (code du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -657,6 +755,13 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `OCP-A` | Authentification OpenShift | `kubeadmin`, htpasswd, fournisseur d'identité sans TLS ou ouvert à tous, durée des jetons, self-provisioner |
 | `OCP-C` | Cluster OpenShift | profil TLS `Old`, audit désactivé, etcd non chiffré, registres non sécurisés, registre exposé, version |
 | `OCP-B` / `OCP-I` / `OCP-T` / `OCP-W` | Applications OpenShift | BuildConfig `Custom` / secrets / Git HTTP, ImageStream `insecure`, Template avec mot de passe par défaut, DeploymentConfig |
+| `PRM-V` | Versions de Prometheus | CVE de Prometheus et d'Alertmanager, version plus maintenue, image non épinglée |
+| `PRM-A` | Accès à Prometheus | sans authentification, API d'administration, lifecycle, réception de métriques |
+| `PRM-E` | Exposition de Prometheus | Prometheus, Alertmanager, Pushgateway ou exporter hors du cluster, TLS absent |
+| `PRM-R` | Droits de Prometheus | lecture de tous les Secrets, `nodes/proxy`, conteneur root ou privilégié |
+| `PRM-S` | Secrets de Prometheus | identifiant en clair (scrape, remote_write, SMTP, Slack), clé privée |
+| `PRM-C` | Échanges de Prometheus | TLS non vérifié, HTTP, e-mail sans TLS, fichiers lus par un ServiceMonitor |
+| `PRM-K` | Continuité des alertes | volume temporaire, aucun destinataire pour les alertes |
 | `TF-G` | Code et état Terraform | tfstate dans le dépôt, backend local / non chiffré / HTTP, versions non contraintes, lock file absent, module non épinglé ou HTTP, provisioners, provider sans TLS, `.gitignore` |
 | `TF-S` | Secrets Terraform | identifiants dans un provider, secret en dur, `.tfvars`, variable avec `default` ou sans `sensitive`, output secret, clé privée, `user_data` |
 | `TF-N` | Réseau (cloud) | Security Group / NSG / pare-feu ouvert à Internet, HTTP en clair, TLS 1.0/1.1, IP publique, API Kubernetes managée exposée |
@@ -671,6 +776,7 @@ docker run --rm guard:1.0 openshift --list-checks
 docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
 docker run --rm guard:1.0 terraform --list-checks
+docker run --rm guard:1.0 prometheus --list-checks
 ```
 
 ## Structure du dépôt
@@ -685,7 +791,8 @@ guard/
 │   ├── openshift.py    # scanner OpenShift (39 contrôles : SCC, Routes, OAuth, cluster, builds)
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
-│   └── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   ├── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   └── prometheus.py   # scanner Prometheus / Alertmanager (29 contrôles : versions, accès, droits, secrets, alertes)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -710,6 +817,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
 - [x] Scanner Terraform : code, variables, état, plans JSON (`scripts/terraform.py`)
 - [x] Scanner OpenShift : SCC, Routes, authentification, configuration du cluster, builds (`scripts/openshift.py`)
+- [x] Scanner Prometheus et Alertmanager (`scripts/prometheus.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
