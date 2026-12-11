@@ -9,11 +9,12 @@ Usage :
   guard list                                  liste des produits disponibles
 
 Produits : docker, kubernetes (alias k8s), openshift (alias ocp), helm, argocd (alias argo),
-           terraform (alias tf).
+           terraform (alias tf), elastic (alias elk, elasticsearch, kibana, logstash).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
-  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform) – répétable
+  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform,
+                       configuration Elastic) – répétable
   --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
   --include-system      kubernetes / openshift / helm / argocd : inclure les namespaces système
   --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
@@ -50,9 +51,12 @@ PRODUCTS = {
                "label": "Argo CD (installation, projets, applications, dépôts)"},
     "terraform": {"script": "terraform.py", "skip_live": None,
                   "label": "Terraform (code IaC, variables, état, plans JSON)"},
+    "elastic": {"script": "elastic.py", "skip_live": "--skip-cluster", "cluster": True,
+                "label": "Elastic (Elasticsearch, Kibana, Logstash, Beats)"},
 }
 ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
-           "ocp": "openshift", "okd": "openshift"}
+           "ocp": "openshift", "okd": "openshift", "elk": "elastic",
+           "elasticsearch": "elastic", "kibana": "elastic", "logstash": "elastic"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 

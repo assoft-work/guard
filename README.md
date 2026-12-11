@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift)
-  - [Rapports, sévérités et codes retour](#9-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#10-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Elastic](#9-scanner-elastic)
+  - [Rapports, sévérités et codes retour](#10-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#11-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Elastic](#tester-elastic) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -57,6 +57,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
 | Terraform | [scripts/terraform.py](scripts/terraform.py) | 56 contrôles (analyse statique, AWS / Azure / Google Cloud) : état et backend, versions et modules, secrets (providers, ressources, `.tfvars`, variables, outputs), réseau ouvert à Internet, stockage public ou non chiffré, IAM trop large, calcul et journalisation ; code `.tf` et plans JSON. Voir [Scanner Terraform](#7-scanner-terraform). |
 | OpenShift | [scripts/openshift.py](scripts/openshift.py) | 39 contrôles propres à OpenShift : SCC (privileged, RunAsAny, accès à l'hôte, SCC accordée à tous, droit `use`, pods admis en privileged/anyuid), Routes (sans TLS, HTTP accepté, clé privée), authentification (kubeadmin, fournisseurs d'identité, jetons OAuth), configuration du cluster (TLS, audit, chiffrement etcd, registres, version), BuildConfig, ImageStream, Template, DeploymentConfig. Voir [Scanner OpenShift](#8-scanner-openshift). |
+| Elastic | [scripts/elastic.py](scripts/elastic.py) | 35 contrôles de la pile ELK (Elasticsearch, Kibana, Logstash, Beats) : versions, sécurité désactivée, exposition, identifiants en clair, TLS, droits, continuité ; fichiers de configuration, pipelines, `values` Helm, ECK, Flux, Argo CD, manifests et cluster. Voir [Scanner Elastic](#9-scanner-elastic). |
 
 ## Lancer avec Docker
 
@@ -72,6 +73,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
 | `guard:1.0 terraform [options]` (alias `tf`) | Scanner Terraform seul (code et plans JSON), avec toutes ses options |
+| `guard:1.0 elastic [options]` (alias `elk`, `elasticsearch`, `kibana`, `logstash`) | Scanner Elastic, avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -274,7 +276,38 @@ Commandes de test avec des manifests volontairement vulnérables : [Tester OpenS
 
 Les alias `ocp` et `okd` sont acceptés (`guard:1.0 ocp --path /src --skip-cluster`).
 
-### 9. Rapports, sévérités et codes retour
+### 9. Scanner Elastic
+
+Audite la pile **ELK** : **Elasticsearch**, **Kibana**, **Logstash** et leurs collecteurs (**Filebeat**, **Metricbeat**, **Elastic Agent**...). Deux sources, analysées séparément ou ensemble :
+- **Fichiers** (`--path`) : `elasticsearch.yml`, `kibana.yml`, `logstash.yml`, pipelines Logstash (`*.conf`), configuration des Beats, `values` des charts d'Elastic, `eck-stack` et Bitnami, HelmRelease Flux, Application Argo CD, ressources de l'opérateur ECK, manifests. Aucun cluster requis.
+- **Cluster** : installation en place, reconnue par ses images et par les ressources de l'opérateur ECK.
+
+Ce qui est contrôlé :
+- **versions** : CVE d'Elasticsearch, Kibana et Logstash (dont CVE-2026-72649, CVE-2025-25014, CVE-2026-33466 et Log4Shell), branche sans correctifs, charts Helm d'Elastic abandonnés, image non épinglée ;
+- **accès** : sécurité désactivée (`xpack.security.enabled: false`, ou absente avant la version 8), accès anonyme, superutilisateur `elastic` utilisé par une application ;
+- **exposition** : Elasticsearch, Kibana ou Logstash en LoadBalancer, NodePort ou Ingress (CRITICAL si aucun mot de passe n'est demandé), TLS absent ;
+- **droits** : conteneur root ou privilégié, socket Docker ou système de fichiers de l'hôte, lecture de tous les Secrets ;
+- **secrets** : identifiants en clair, mot de passe par défaut (`changeme`, `elastic`...), clé privée ;
+- **échanges** : HTTP, TLS désactivé ou non vérifié, entrée Logstash sans TLS ;
+- **durcissement et continuité** : CORS ouvert, clé de chiffrement de Kibana absente, données sur volume temporaire, un seul nœud.
+
+`ELK-V05` ne concerne que les installations qui utilisent Fleet : HIGH si la configuration de Kibana le mentionne, MEDIUM sinon.
+
+**Droits nécessaires** (lecture seule) : `deployments`, `statefulsets`, `daemonsets`, `services`, `ingresses`, `configmaps`, `clusterroles`, `clusterrolebindings`, et les ressources ECK si l'opérateur est installé. Les Secrets ne sont jamais lus ; si la configuration s'y trouve, `ELK-I02` (INFO) le signale. Les namespaces `openshift-*` sont ignorés, sauf avec `--include-system`.
+
+**Exemptions** : un commentaire `# guard:ignore ELK-A01,ELK-K01` vaut pour tout le fichier ; annotation `guard/ignore` sur un objet Kubernetes.
+
+| Objectif | Commande |
+|----------|----------|
+| Configuration versionnée (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 elastic --path /src --skip-cluster` |
+| Elastic du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 elastic` |
+| Cluster précis + fichiers | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 elastic --context mon-cluster --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 elastic --path /src --skip-cluster --fail-on HIGH` |
+| Liste des contrôles | `docker run --rm guard:1.0 elastic --list-checks` |
+
+Commandes de test, avec une installation rapide dans kind : [Tester Elastic](#tester-elastic).
+
+### 10. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -319,7 +352,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 10. Tester en local avec kind (WSL / Linux)
+### 11. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -601,10 +634,119 @@ rm -rf /tmp/ocp-demo
 
 Résultat attendu : `OCP-S05` SCC privilégiée accordée à `system:authenticated` (CRITICAL), `OCP-R03` clé privée versionnée dans la Route (CRITICAL), `OCP-S01` / `OCP-S02` SCC privileged et RunAsAny (HIGH), `OCP-A06` GitHub sans organisation (HIGH), `OCP-T01` mot de passe par défaut dans le Template (HIGH), `OCP-B01` build `Custom` (HIGH), `OCP-R01` / `OCP-R02` Route sans TLS et HTTP accepté (MEDIUM), `OCP-B02` Git en HTTP (MEDIUM), `OCP-A05` (LOW), soit `CRITICAL: 2  HIGH: 5  MEDIUM: 3  LOW: 1` ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester Elastic
+
+Configuration volontairement vulnérable, sans cluster :
+
+```bash
+mkdir -p /tmp/elastic-demo
+cat > /tmp/elastic-demo/elasticsearch.yaml <<'EOF'
+# Chart elasticsearch d'Elastic
+imageTag: 8.5.1
+replicas: 1
+createCert: false
+protocol: http
+esConfig:
+  elasticsearch.yml: |
+    xpack.security.enabled: false
+    http.cors.enabled: true
+    http.cors.allow-origin: "*"
+persistence: {enabled: false}
+service: {type: LoadBalancer}
+EOF
+cat > /tmp/elastic-demo/kibana.yaml <<'EOF'
+# Chart kibana d'Elastic
+imageTag: 8.5.1
+elasticsearchHosts: http://elasticsearch-master:9200
+kibanaConfig:
+  kibana.yml: |
+    elasticsearch.username: kibana_system
+    elasticsearch.password: changeme
+ingress:
+  enabled: true
+  hosts: [{host: kibana.exemple.fr, paths: [{path: /}]}]
+EOF
+cat > /tmp/elastic-demo/logstash.conf <<'EOF'
+input {
+  beats { port => 5044 }
+}
+output {
+  elasticsearch {
+    hosts => ["https://elastic.exemple.fr:9200"]
+    user => "elastic"
+    password => "P4ssElastic2026"
+    ssl_verification_mode => "none"
+  }
+}
+EOF
+
+docker run --rm -v /tmp/elastic-demo:/src:ro guard:1.0 elastic --path /src --skip-cluster
+docker run --rm -v /tmp/elastic-demo:/src:ro guard:1.0 elastic --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+```
+
+Résultat attendu (1 CRITICAL, 6 HIGH, 10 MEDIUM, 3 LOW) : `ELK-E01` Elasticsearch exposé sans authentification (CRITICAL), `ELK-A01` sécurité désactivée, `ELK-S01` mot de passe en clair, `ELK-S03` mot de passe par défaut, `ELK-V01`, `ELK-V02` et `ELK-V04` versions vulnérables (HIGH) ; dernière commande : `code=1`.
+
+Vraie installation dans kind, supprimée après le test (`helm` vient de l'image guard ; prévoir 3 Go de mémoire libre et 2 Go d'images) :
+
+```bash
+# helm et kubectl de l'image guard, branchés sur le cluster kind
+H="docker run --rm -i --network kind $KUBE -e HOME=/tmp --entrypoint sh guard:1.0"
+
+# 1. Installer Elasticsearch (chart d'Elastic), puis Kibana
+$H <<'EOF'
+helm repo add elastic https://helm.elastic.co
+helm install es elastic/elasticsearch --version 8.5.1 -n guard-elastic --create-namespace --wait --timeout 9m -f - <<'YAML'
+replicas: 1
+createCert: false
+protocol: http
+esJavaOpts: "-Xms512m -Xmx512m"
+resources: {requests: {cpu: 100m, memory: 1Gi}, limits: {cpu: "2", memory: 1536Mi}}
+clusterHealthCheckParams: "wait_for_status=yellow&timeout=1s"
+sysctlInitContainer: {enabled: false}
+persistence: {enabled: false}
+service: {type: NodePort}
+esConfig:
+  elasticsearch.yml: |
+    xpack.security.enabled: false
+    node.store.allow_mmap: false
+YAML
+EOF
+$K apply -n guard-elastic -f - <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kibana}
+spec:
+  selector: {matchLabels: {app: kibana}}
+  template:
+    metadata: {labels: {app: kibana}}
+    spec:
+      containers:
+      - name: kibana
+        image: docker.elastic.co/kibana/kibana:8.5.1
+        env: [{name: ELASTICSEARCH_HOSTS, value: "http://elasticsearch-master:9200"}]
+        readinessProbe: {httpGet: {path: /api/status, port: 5601}, periodSeconds: 5}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kibana}
+spec: {type: NodePort, selector: {app: kibana}, ports: [{port: 5601}]}
+EOF
+$K -n guard-elastic rollout status deployment/kibana --timeout=8m
+
+# 2. Scanner
+docker run --rm --network kind $KUBE guard:1.0 elastic
+
+# 3. Désinstaller
+$H -c 'helm uninstall es -n guard-elastic'
+$K delete namespace guard-elastic
+```
+
+Le scanner doit signaler `ELK-A01` (sécurité désactivée) et `ELK-E01` (Elasticsearch exposé).
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform (code du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Elastic (code du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -657,6 +799,14 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `OCP-A` | Authentification OpenShift | `kubeadmin`, htpasswd, fournisseur d'identité sans TLS ou ouvert à tous, durée des jetons, self-provisioner |
 | `OCP-C` | Cluster OpenShift | profil TLS `Old`, audit désactivé, etcd non chiffré, registres non sécurisés, registre exposé, version |
 | `OCP-B` / `OCP-I` / `OCP-T` / `OCP-W` | Applications OpenShift | BuildConfig `Custom` / secrets / Git HTTP, ImageStream `insecure`, Template avec mot de passe par défaut, DeploymentConfig |
+| `ELK-V` | Versions d'Elastic | CVE, branche sans correctifs, chart abandonné, image non épinglée |
+| `ELK-A` | Accès à Elastic | sécurité désactivée, accès anonyme, superutilisateur `elastic` |
+| `ELK-E` | Exposition d'Elastic | Elasticsearch, Kibana ou Logstash hors du cluster, TLS absent |
+| `ELK-R` | Droits d'Elastic | root ou privilégié, accès à l'hôte, lecture de tous les Secrets |
+| `ELK-S` | Secrets d'Elastic | identifiant en clair, mot de passe par défaut, clé privée |
+| `ELK-C` | Échanges d'Elastic | HTTP, TLS désactivé ou non vérifié, entrée Logstash sans TLS |
+| `ELK-H` | Durcissement d'Elastic | CORS ouvert, clé de chiffrement de Kibana absente |
+| `ELK-K` | Continuité d'Elastic | volume temporaire, un seul nœud |
 | `TF-G` | Code et état Terraform | tfstate dans le dépôt, backend local / non chiffré / HTTP, versions non contraintes, lock file absent, module non épinglé ou HTTP, provisioners, provider sans TLS, `.gitignore` |
 | `TF-S` | Secrets Terraform | identifiants dans un provider, secret en dur, `.tfvars`, variable avec `default` ou sans `sensitive`, output secret, clé privée, `user_data` |
 | `TF-N` | Réseau (cloud) | Security Group / NSG / pare-feu ouvert à Internet, HTTP en clair, TLS 1.0/1.1, IP publique, API Kubernetes managée exposée |
@@ -671,6 +821,7 @@ docker run --rm guard:1.0 openshift --list-checks
 docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
 docker run --rm guard:1.0 terraform --list-checks
+docker run --rm guard:1.0 elastic --list-checks
 ```
 
 ## Structure du dépôt
@@ -685,7 +836,8 @@ guard/
 │   ├── openshift.py    # scanner OpenShift (39 contrôles : SCC, Routes, OAuth, cluster, builds)
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
-│   └── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   ├── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   └── elastic.py      # scanner Elastic (35 contrôles : versions, accès, exposition, secrets, échanges)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -710,6 +862,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
 - [x] Scanner Terraform : code, variables, état, plans JSON (`scripts/terraform.py`)
 - [x] Scanner OpenShift : SCC, Routes, authentification, configuration du cluster, builds (`scripts/openshift.py`)
+- [x] Scanner Elastic : Elasticsearch, Kibana, Logstash, Beats (`scripts/elastic.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
