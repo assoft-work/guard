@@ -741,7 +741,7 @@ $H -c 'helm uninstall es -n guard-elastic'
 $K delete namespace guard-elastic
 ```
 
-Le scanner doit signaler `ELK-A01` (sécurité désactivée) et `ELK-E01` (Elasticsearch exposé).
+Résultat attendu (2 CRITICAL, 4 HIGH, 6 MEDIUM, 3 LOW) : `ELK-E01` Elasticsearch et `ELK-E02` Kibana exposés sans authentification (CRITICAL), `ELK-A01` sécurité désactivée, `ELK-V01`, `ELK-V02` et `ELK-V04` versions vulnérables (HIGH).
 
 #### Tester tous les produits d'un coup
 
