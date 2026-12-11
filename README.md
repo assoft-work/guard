@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift)
-  - [Rapports, sévérités et codes retour](#9-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#10-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Grafana](#9-scanner-grafana)
+  - [Rapports, sévérités et codes retour](#10-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#11-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Grafana](#tester-grafana) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -57,6 +57,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
 | Terraform | [scripts/terraform.py](scripts/terraform.py) | 56 contrôles (analyse statique, AWS / Azure / Google Cloud) : état et backend, versions et modules, secrets (providers, ressources, `.tfvars`, variables, outputs), réseau ouvert à Internet, stockage public ou non chiffré, IAM trop large, calcul et journalisation ; code `.tf` et plans JSON. Voir [Scanner Terraform](#7-scanner-terraform). |
 | OpenShift | [scripts/openshift.py](scripts/openshift.py) | 39 contrôles propres à OpenShift : SCC (privileged, RunAsAny, accès à l'hôte, SCC accordée à tous, droit `use`, pods admis en privileged/anyuid), Routes (sans TLS, HTTP accepté, clé privée), authentification (kubeadmin, fournisseurs d'identité, jetons OAuth), configuration du cluster (TLS, audit, chiffrement etcd, registres, version), BuildConfig, ImageStream, Template, DeploymentConfig. Voir [Scanner OpenShift](#8-scanner-openshift). |
+| Grafana | [scripts/grafana.py](scripts/grafana.py) | 35 contrôles : CVE, accès anonyme, mot de passe par défaut, SSO ouvert, exposition, durcissement, droits sur les Secrets, identifiants en clair, sources de données ; `values` Helm, Flux, Argo CD, `grafana.ini`, opérateur, manifests et cluster. Voir [Scanner Grafana](#9-scanner-grafana). |
 
 ## Lancer avec Docker
 
@@ -72,6 +73,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
 | `guard:1.0 terraform [options]` (alias `tf`) | Scanner Terraform seul (code et plans JSON), avec toutes ses options |
+| `guard:1.0 grafana [options]` | Scanner Grafana, avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -274,7 +276,38 @@ Commandes de test avec des manifests volontairement vulnérables : [Tester OpenS
 
 Les alias `ocp` et `okd` sont acceptés (`guard:1.0 ocp --path /src --skip-cluster`).
 
-### 9. Rapports, sévérités et codes retour
+### 9. Scanner Grafana
+
+Audite **Grafana** : accès, réglages de sécurité et sources de données. Deux sources, analysées séparément ou ensemble :
+- **Fichiers** (`--path`) : `values` du chart `grafana` (seul ou inclus dans un autre, comme `kube-prometheus-stack`), HelmRelease Flux, Application Argo CD, `grafana.ini`, sources de données provisionnées, ressources de l'opérateur Grafana, manifests. Aucun cluster requis.
+- **Cluster** : installation en place, reconnue par son image. Les réglages viennent de `grafana.ini` et des variables `GF_*` du conteneur, qui l'emportent.
+
+Ce qui est contrôlé :
+- **versions** : CVE-2021-43798, CVE-2023-3128, CVE-2025-4123, CVE-2026-27876, CVE-2026-33382, CVE-2026-8609 et CVE-2026-9703, version qui ne reçoit plus de correctifs, image non épinglée ; la version est déduite de celle du chart si aucun tag n'est indiqué ;
+- **accès** : accès anonyme, mot de passe administrateur par défaut (`admin`, `prom-operator`...), inscription libre, SSO ouvert à tout compte GitHub / Google / GitLab / Azure, auth proxy falsifiable ;
+- **exposition** : Grafana ouvert et joignable hors du cluster (CRITICAL), LoadBalancer ou NodePort, Ingress sans TLS ;
+- **durcissement** : iframe, HTML non filtré, plugins non signés ou sans version, cookie non sécurisé, instantanés publics ;
+- **droits** : lecture de tous les Secrets du cluster (sidecars du chart), conteneur root ou privilégié ;
+- **secrets** : identifiants en clair (SSO, SMTP, base, sources de données), clé privée, clé de chiffrement par défaut ;
+- **données et continuité** : sources sans TLS vérifié, en HTTP ou en accès direct, base sur un volume temporaire.
+
+Certaines CVE dépendent d'un réglage : `GRF-V02` (Azure AD) et `GRF-V05` (source Loki) passent en LOW si ce réglage n'est pas trouvé ; `GRF-V06` n'apparaît que si `sqlExpressions` est activé.
+
+**Droits nécessaires** (lecture seule) : `deployments`, `statefulsets`, `daemonsets`, `services`, `ingresses`, `configmaps`, `clusterroles`, `clusterrolebindings`, et `httproutes` si la ressource existe. Les Secrets ne sont jamais lus : un mot de passe faible stocké dans un Secret n'est donc pas détecté. Les namespaces `openshift-*` sont ignorés, sauf avec `--include-system`.
+
+**Exemptions** : un commentaire `# guard:ignore GRF-A01,GRF-K01` vaut pour tout le fichier ; annotation `guard/ignore` sur un objet Kubernetes.
+
+| Objectif | Commande |
+|----------|----------|
+| Configuration versionnée (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 grafana --path /src --skip-cluster` |
+| Grafana du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 grafana` |
+| Cluster précis + fichiers | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 grafana --context mon-cluster --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 grafana --path /src --skip-cluster --fail-on HIGH` |
+| Liste des contrôles | `docker run --rm guard:1.0 grafana --list-checks` |
+
+Commandes de test, avec une installation rapide dans kind : [Tester Grafana](#tester-grafana).
+
+### 10. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -319,7 +352,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 10. Tester en local avec kind (WSL / Linux)
+### 11. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -601,10 +634,81 @@ rm -rf /tmp/ocp-demo
 
 Résultat attendu : `OCP-S05` SCC privilégiée accordée à `system:authenticated` (CRITICAL), `OCP-R03` clé privée versionnée dans la Route (CRITICAL), `OCP-S01` / `OCP-S02` SCC privileged et RunAsAny (HIGH), `OCP-A06` GitHub sans organisation (HIGH), `OCP-T01` mot de passe par défaut dans le Template (HIGH), `OCP-B01` build `Custom` (HIGH), `OCP-R01` / `OCP-R02` Route sans TLS et HTTP accepté (MEDIUM), `OCP-B02` Git en HTTP (MEDIUM), `OCP-A05` (LOW), soit `CRITICAL: 2  HIGH: 5  MEDIUM: 3  LOW: 1` ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester Grafana
+
+`values` volontairement vulnérables, sans cluster :
+
+```bash
+mkdir -p /tmp/grafana-demo
+cat > /tmp/grafana-demo/values.yaml <<'EOF'
+# Chart grafana
+image: {repository: grafana/grafana, tag: 11.6.1}
+adminPassword: admin
+service: {type: NodePort}
+plugins: [grafana-clock-panel]
+sidecar: {dashboards: {enabled: true}}
+grafana.ini:
+  auth.anonymous: {enabled: true, org_role: Viewer}
+  auth.github: {enabled: true, client_id: abc, client_secret: G1tHubS3cret2026}
+  security: {allow_embedding: true}
+  panels: {disable_sanitize_html: true}
+  users: {allow_sign_up: true, auto_assign_org_role: Editor}
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - {name: Loki, type: loki, url: "http://loki-gateway.logs.svc"}
+      - name: Metriques
+        type: prometheus
+        url: http://metriques.exemple.fr
+        basicAuth: true
+        secureJsonData: {basicAuthPassword: Pr0mLecture2026}
+        jsonData: {tlsSkipVerify: true}
+EOF
+
+docker run --rm -v /tmp/grafana-demo:/src:ro guard:1.0 grafana --path /src --skip-cluster
+docker run --rm -v /tmp/grafana-demo:/src:ro guard:1.0 grafana --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+```
+
+Résultat attendu (1 CRITICAL, 8 HIGH, 11 MEDIUM, 2 LOW) : `GRF-E01` Grafana ouvert et exposé (CRITICAL), `GRF-A01` accès anonyme, `GRF-A02` mot de passe `admin`, `GRF-A04` SSO ouvert à tout GitHub, `GRF-S01` identifiants en clair (HIGH) ; dernière commande : `code=1`.
+
+Vraie installation dans kind, supprimée après le test (`helm` vient de l'image guard) :
+
+```bash
+# helm et kubectl de l'image guard, branchés sur le cluster kind
+H="docker run --rm -i --network kind $KUBE -e HOME=/tmp --entrypoint sh guard:1.0"
+
+# 1. Installer
+$H <<'EOF'
+helm repo add grafana https://grafana.github.io/helm-charts
+helm install graf grafana/grafana --version 8.13.1 -n guard-grafana --create-namespace --wait --timeout 5m -f - <<'YAML'
+adminPassword: admin
+service: {type: NodePort}
+testFramework: {enabled: false}
+sidecar: {dashboards: {enabled: true}}
+grafana.ini:
+  auth.anonymous: {enabled: true}
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources: [{name: Loki, type: loki, url: "http://loki.logs.svc:3100"}]
+YAML
+EOF
+
+# 2. Scanner
+docker run --rm --network kind $KUBE guard:1.0 grafana
+
+# 3. Désinstaller
+$H -c 'helm uninstall graf -n guard-grafana'
+$K delete namespace guard-grafana
+```
+
+Résultat attendu : 1 CRITICAL, 5 HIGH, 4 MEDIUM, 1 LOW : `GRF-E01` Grafana ouvert et exposé (CRITICAL), `GRF-A01` accès anonyme, `GRF-R01` lecture de tous les Secrets (droit donné par le chart avec le sidecar), `GRF-V03`, `GRF-V04` et `GRF-V05` versions vulnérables (HIGH). Le mot de passe `admin`, stocké dans un Secret, n'est visible que dans les `values`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform (code du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Grafana (code du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -657,6 +761,14 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `OCP-A` | Authentification OpenShift | `kubeadmin`, htpasswd, fournisseur d'identité sans TLS ou ouvert à tous, durée des jetons, self-provisioner |
 | `OCP-C` | Cluster OpenShift | profil TLS `Old`, audit désactivé, etcd non chiffré, registres non sécurisés, registre exposé, version |
 | `OCP-B` / `OCP-I` / `OCP-T` / `OCP-W` | Applications OpenShift | BuildConfig `Custom` / secrets / Git HTTP, ImageStream `insecure`, Template avec mot de passe par défaut, DeploymentConfig |
+| `GRF-V` | Versions de Grafana | CVE, version plus maintenue, image non épinglée |
+| `GRF-A` | Accès à Grafana | anonyme, mot de passe par défaut, inscription libre, SSO ouvert, auth proxy |
+| `GRF-E` | Exposition de Grafana | Grafana ouvert et exposé, LoadBalancer ou NodePort, Ingress sans TLS |
+| `GRF-H` | Durcissement de Grafana | iframe, HTML non filtré, plugins, cookie, instantanés publics |
+| `GRF-R` | Droits de Grafana | lecture de tous les Secrets, conteneur root ou privilégié |
+| `GRF-S` | Secrets de Grafana | identifiant en clair, clé privée, clé de chiffrement par défaut |
+| `GRF-D` | Sources de données de Grafana | TLS non vérifié, accès direct, HTTP |
+| `GRF-K` | Continuité de Grafana | base sur un volume temporaire |
 | `TF-G` | Code et état Terraform | tfstate dans le dépôt, backend local / non chiffré / HTTP, versions non contraintes, lock file absent, module non épinglé ou HTTP, provisioners, provider sans TLS, `.gitignore` |
 | `TF-S` | Secrets Terraform | identifiants dans un provider, secret en dur, `.tfvars`, variable avec `default` ou sans `sensitive`, output secret, clé privée, `user_data` |
 | `TF-N` | Réseau (cloud) | Security Group / NSG / pare-feu ouvert à Internet, HTTP en clair, TLS 1.0/1.1, IP publique, API Kubernetes managée exposée |
@@ -671,6 +783,7 @@ docker run --rm guard:1.0 openshift --list-checks
 docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
 docker run --rm guard:1.0 terraform --list-checks
+docker run --rm guard:1.0 grafana --list-checks
 ```
 
 ## Structure du dépôt
@@ -685,7 +798,8 @@ guard/
 │   ├── openshift.py    # scanner OpenShift (39 contrôles : SCC, Routes, OAuth, cluster, builds)
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
-│   └── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   ├── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   └── grafana.py      # scanner Grafana (35 contrôles : versions, accès, durcissement, secrets, sources de données)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -710,6 +824,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
 - [x] Scanner Terraform : code, variables, état, plans JSON (`scripts/terraform.py`)
 - [x] Scanner OpenShift : SCC, Routes, authentification, configuration du cluster, builds (`scripts/openshift.py`)
+- [x] Scanner Grafana (`scripts/grafana.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
