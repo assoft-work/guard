@@ -8,11 +8,13 @@ Usage :
   guard all [options communes]                tous les produits
   guard list                                  liste des produits disponibles
 
-Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo), terraform (alias tf).
+Produits : docker, kubernetes (alias k8s), helm, argocd (alias argo), terraform (alias tf),
+           spinnaker (alias spin).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
-  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform) – répétable
+  --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform, configuration
+                       et pipelines Spinnaker) – répétable
   --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
   --include-system      kubernetes / helm / argocd : inclure les namespaces système
   --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
@@ -47,8 +49,10 @@ PRODUCTS = {
                "label": "Argo CD (installation, projets, applications, dépôts)"},
     "terraform": {"script": "terraform.py", "skip_live": None,
                   "label": "Terraform (code IaC, variables, état, plans JSON)"},
+    "spinnaker": {"script": "spinnaker.py", "skip_live": "--skip-cluster", "cluster": True,
+                  "label": "Spinnaker (installation, configuration, pipelines)"},
 }
-ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform"}
+ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform", "spin": "spinnaker"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
