@@ -1,0 +1,132 @@
+# Image guard de PRODUCTION : code compilé (Nuitka) sur base distroless,
+# avec vérification de licence embarquée (clé publique compilée en dur).
+#
+# Différences avec le Dockerfile de développement :
+#   - entrypoint.py + scripts/*.py sont compilés en un binaire natif (Nuitka).
+#     Aucun code Python en clair, aucun .py lançable directement : le passage
+#     par la licence ne peut pas être contourné.
+#   - la clé PUBLIQUE de l'éditeur est injectée au build et compilée en dur
+#     (non surchargeable par variable d'environnement).
+#   - base distroless : pas de shell, pas de gestionnaire de paquets.
+#
+# Build (la clé publique vient de « sign_license.py keygen ») :
+#   docker build -f Dockerfile.prod \
+#     --build-arg GUARD_LICENSE_PUBKEY="ksSBzZVCCNYiV+ePyEzQMJUuLgTBCwTB7ALTZCLH65g=" \
+#     -t guard:prod .
+#
+# Utilisation (le client monte sa licence) :
+#   docker run --rm -v ./guard-license.json:/license.json:ro \
+#     -v ${PWD}:/src:ro guard:prod kubernetes --path /src --skip-cluster
+
+ARG DOCKER_VERSION=27
+ARG KUBECTL_VERSION=v1.34.2
+ARG HELM_VERSION=v3.16.3
+
+# ---- Binaire docker récupéré depuis l'image officielle ----------------------
+FROM docker:${DOCKER_VERSION}-cli AS docker-cli
+
+# ---- kubectl et helm téléchargés et vérifiés par checksum -------------------
+FROM alpine:3.22 AS k8s-tools
+ARG KUBECTL_VERSION
+ARG HELM_VERSION
+ARG TARGETARCH=amd64
+RUN apk add --no-cache curl \
+ && curl -fsSLo /kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl" \
+ && echo "$(curl -fsSL https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl.sha256)  /kubectl" | sha256sum -c - \
+ && curl -fsSLo /helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-${TARGETARCH}.tar.gz" \
+ && echo "$(curl -fsSL https://get.helm.sh/helm-${HELM_VERSION}-linux-${TARGETARCH}.tar.gz.sha256sum | cut -d' ' -f1)  /helm.tgz" | sha256sum -c - \
+ && tar -xzf /helm.tgz -C / \
+ && install -m 0755 /kubectl /usr/local/bin/kubectl \
+ && install -m 0755 /linux-${TARGETARCH}/helm /usr/local/bin/helm
+
+# ---- Compilation Nuitka -----------------------------------------------------
+# python:3.12 (Debian bookworm, glibc) => compatible avec distroless-debian12.
+FROM python:3.12-bookworm AS build
+ARG GUARD_LICENSE_PUBKEY=""
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential patchelf \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir \
+      nuitka==2.5.4 \
+      pyyaml==6.0.2 \
+      python-hcl2==7.3.1 \
+      cryptography==44.0.0
+
+WORKDIR /src
+COPY entrypoint.py /src/entrypoint.py
+COPY scripts/ /src/scripts/
+
+# Injecter la clé publique de l'éditeur et la compiler en dur.
+# Le build ÉCHOUE si aucune clé n'est fournie (pas d'image prod sans licence).
+RUN test -n "${GUARD_LICENSE_PUBKEY}" \
+      || (echo 'ERREUR : --build-arg GUARD_LICENSE_PUBKEY=... est obligatoire.' >&2; exit 1) \
+ && sed -i "s|_BAKED_PUBKEY = \"\"  # @@PUBKEY@@|_BAKED_PUBKEY = \"${GUARD_LICENSE_PUBKEY}\"  # @@PUBKEY@@|" entrypoint.py \
+ && grep -q "_BAKED_PUBKEY = \"${GUARD_LICENSE_PUBKEY}\"" entrypoint.py \
+      || (echo 'ERREUR : marqueur @@PUBKEY@@ introuvable dans entrypoint.py.' >&2; exit 1)
+
+# Les scanners sont importés dynamiquement (importlib) : il faut les inclure
+# explicitement. PYTHONPATH rend scripts/ importable à la compilation.
+ENV PYTHONPATH=/src/scripts
+RUN python -m nuitka \
+      --standalone \
+      --output-dir=/build \
+      --output-filename=guard \
+      --include-module=docker \
+      --include-module=kubernetes \
+      --include-module=helm \
+      --include-module=argocd \
+      --include-module=openshift \
+      --include-module=terraform \
+      --include-package=hcl2 \
+      --include-package-data=hcl2 \
+      --include-package=lark \
+      --include-package-data=lark \
+      --include-package=cryptography \
+      --nofollow-import-to=tkinter \
+      --nofollow-import-to=unittest \
+      --assume-yes-for-downloads \
+      --warn-implicit-exceptions \
+      /src/entrypoint.py
+
+# ---- Image finale : distroless ---------------------------------------------
+FROM gcr.io/distroless/cc-debian12
+
+LABEL org.opencontainers.image.title="guard" \
+      org.opencontainers.image.description="Scanners de vulnérabilités DevSecOps (édition sous licence)"
+
+# distroless n'a pas de locale : forcer UTF-8 pour les sorties (accents, tirets)
+ENV PYTHONUTF8=1 \
+    PYTHONIOENCODING=utf-8 \
+    HOME=/tmp \
+    HELM_CACHE_HOME=/tmp/helm/cache \
+    HELM_CONFIG_HOME=/tmp/helm/config \
+    HELM_DATA_HOME=/tmp/helm/data \
+    GUARD_LICENSE=/license.json
+
+# Bibliothèques système dont dépendent les extensions C de Python (zlib pour
+# binascii/base64, ffi pour ctypes, ssl/crypto, lzma/bz2) : distroless ne les
+# fournit pas, on les reprend telles quelles depuis l'étape de build (même
+# Debian 12, donc versions compatibles).
+COPY --from=build \
+     /usr/lib/x86_64-linux-gnu/libz.so.1 \
+     /usr/lib/x86_64-linux-gnu/libffi.so.8 \
+     /usr/lib/x86_64-linux-gnu/libssl.so.3 \
+     /usr/lib/x86_64-linux-gnu/libcrypto.so.3 \
+     /usr/lib/x86_64-linux-gnu/liblzma.so.5 \
+     /usr/lib/x86_64-linux-gnu/libbz2.so.1.0 \
+     /usr/lib/x86_64-linux-gnu/
+
+# Outils externes (binaires Go statiques : fonctionnent sur distroless)
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=k8s-tools /usr/local/bin/kubectl /usr/local/bin/helm /usr/local/bin/
+
+# Binaire guard compilé + bibliothèques embarquées
+COPY --from=build /build/entrypoint.dist/ /app/
+
+# Utilisateur non-root (numérique : distroless n'a pas de /etc/passwd complet)
+USER 10001:10001
+
+ENTRYPOINT ["/app/guard"]
+CMD []

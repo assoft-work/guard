@@ -15,6 +15,7 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
     - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
+- [Édition sous licence (production)](#édition-sous-licence-production)
 - [Remarques](#remarques)
 - [Feuille de route](#feuille-de-route)
 
@@ -312,6 +313,7 @@ Le conteneur tourne en UID 10001 : pour écrire le rapport dans un dossier mont�
 | `0` | Analyse terminée, seuil `--fail-on` non atteint (ou option absente) |
 | `1` | Au moins un problème de sévérité ≥ `--fail-on` |
 | `2` | Erreur : produit inconnu, Docker/cluster injoignable, rapport non écrit, aucun produit analysable |
+| `3` | Licence absente, invalide, expirée ou hors périmètre ([édition sous licence](#édition-sous-licence-production) uniquement) |
 
 Exemple de job CI (bloquant à partir de HIGH) :
 
@@ -677,8 +679,9 @@ docker run --rm guard:1.0 terraform --list-checks
 
 ```
 guard/
-├── Dockerfile          # image multi-étapes : python:3.12-slim + docker CLI + kubectl + helm + python-hcl2, utilisateur 10001
-├── entrypoint.py       # choix du/des produit(s), mode all, synthèse globale, JSON fusionné
+├── Dockerfile          # image de développement : python:3.12-slim + docker CLI + kubectl + helm + python-hcl2, utilisateur 10001
+├── Dockerfile.prod     # image de production : code compilé (Nuitka) sur distroless, licence embarquée (voir Édition sous licence)
+├── entrypoint.py       # choix du/des produit(s), mode all, synthèse globale, JSON fusionné, vérification de licence
 ├── scripts/
 │   ├── docker.py       # scanner Docker (91 contrôles)
 │   ├── kubernetes.py   # scanner Kubernetes (43 contrôles)
@@ -686,11 +689,79 @@ guard/
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
 │   └── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
-├── .dockerignore
+├── tools/
+│   └── sign_license.py # ÉDITEUR UNIQUEMENT : génération de clés et signature des licences (jamais dans l'image)
+├── .dockerignore       # exclut tools/, clés et licences du contexte de build
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
 
 Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `ID -> sévérité, catégorie, titre, correction`, options `--path`, `--min-severity`, `--fail-on`, `--json`, `--list-checks`, `--no-color`), puis le déclarer dans `PRODUCTS` de [entrypoint.py](entrypoint.py).
+
+## Édition sous licence (production)
+
+Le [Dockerfile](Dockerfile) décrit plus haut est l'**édition de développement** : code Python en clair, aucune licence requise. Pour une distribution commerciale, [Dockerfile.prod](Dockerfile.prod) produit une **édition de production** verrouillée par licence, pensée pour des cibles **air-gapped** (aucun appel réseau).
+
+### Principe
+
+- **Code compilé.** `entrypoint.py` et les scanners sont compilés en un binaire natif avec [Nuitka](https://nuitka.net/), sur une base [distroless](https://github.com/GoogleContainerTools/distroless). L'image ne contient **ni interpréteur Python, ni fichier `.py`, ni shell** : le contrôle de licence ne peut pas être contourné (`--entrypoint python` ou `--entrypoint /bin/sh` échouent).
+- **Licence signée, vérifiée hors-ligne.** Au démarrage, guard vérifie un fichier `guard-license.json` monté dans le conteneur : signature **Ed25519** (avec la clé publique de l'éditeur compilée en dur et non surchargeable), date d'expiration, puis **périmètre** — la licence peut être verrouillée à des clusters précis via l'UID du namespace `kube-system` (identifiant unique et stable du cluster). Aucun accès réseau n'est requis.
+- **Séparation des clés.** La clé **privée** de signature ne quitte jamais le poste de l'éditeur. Seule la clé **publique** est embarquée dans l'image.
+
+### Côté éditeur
+
+L'outil de signature [tools/sign_license.py](tools/sign_license.py) (dépendance : `cryptography`) n'est **jamais** livré au client.
+
+**1. Générer une paire de clés (une seule fois).** Conserver `editeur.key` hors-ligne (coffre / gestionnaire de secrets) ; sa fuite permettrait de forger des licences.
+
+```bash
+python tools/sign_license.py keygen --out-private editeur.key
+#   -> affiche la clé PUBLIQUE à embarquer dans l'image
+```
+
+**2. Construire l'image de production** avec cette clé publique (le build échoue si elle est absente ; la compilation Nuitka prend plusieurs minutes) :
+
+```bash
+docker build -f Dockerfile.prod \
+  --build-arg GUARD_LICENSE_PUBKEY="<clé publique base64>" \
+  -t guard:prod .
+```
+
+**3. Émettre une licence pour un client.** Récupérer au préalable l'UID du cluster du client (`kubectl get namespace kube-system -o jsonpath='{.metadata.uid}'`) pour la verrouiller, ou `*` pour une licence sans restriction de cluster :
+
+```bash
+python tools/sign_license.py issue --key editeur.key \
+  --customer "ACME Corp" --plan enterprise --days 365 \
+  --clusters <uid-kube-system-du-client> \
+  --out acme-license.json
+#   -> envoyer acme-license.json au client
+
+# vérifier avant envoi
+python tools/sign_license.py verify acme-license.json --pubkey "<clé publique base64>"
+```
+
+### Côté client
+
+Le client monte sa licence dans le conteneur ; tout le reste est identique à l'édition de développement :
+
+```powershell
+docker run --rm -v ./guard-license.json:/license.json:ro `
+  -v ${PWD}:/src:ro guard:prod kubernetes --path /src --skip-cluster
+```
+
+Au démarrage, un bandeau confirme la licence : `[licence] ACME Corp — plan enterprise — valable jusqu'au 2027-...`. Le chemin par défaut est `/license.json` (modifiable via la variable `GUARD_LICENSE`).
+
+### Comportement en cas de licence invalide
+
+| Situation | Message | Code retour |
+|-----------|---------|-------------|
+| Fichier absent | `Démarrage refusé : licence introuvable` | `3` |
+| Signature invalide (falsifiée ou autre éditeur) | `Démarrage refusé : signature de licence invalide` | `3` |
+| Licence expirée | `Démarrage refusé : licence expirée le ...` | `3` |
+| Cluster hors périmètre | `Démarrage refusé : ce cluster n'est pas couvert par la licence` | `3` |
+
+### Limite connue
+
+Une cible air-gapped peut **reculer l'horloge** de sa machine pour prolonger une licence expirée, et le conteneur étant éphémère, cela ne peut pas être totalement empêché. La protection repose donc aussi sur la **valeur récurrente** (mises à jour des CVE et des scanners, qu'une licence périmée ne reçoit pas) et sur les **conditions contractuelles** de la licence. Le fichier signé est une bonne clôture, pas un coffre-fort.
 
 ## Remarques
 
@@ -711,5 +782,6 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Terraform : code, variables, état, plans JSON (`scripts/terraform.py`)
 - [x] Scanner OpenShift : SCC, Routes, authentification, configuration du cluster, builds (`scripts/openshift.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
+- [x] Édition sous licence (image compilée Nuitka sur distroless, licence Ed25519 hors-ligne, `Dockerfile.prod`)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
