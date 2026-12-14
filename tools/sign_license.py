@@ -98,6 +98,16 @@ def cmd_issue(a: argparse.Namespace) -> int:
         "expires_at": (now + timedelta(days=a.days)).isoformat().replace("+00:00", "Z"),
         "nonce": secrets.token_hex(8),
     }
+    # Mode « online » (optionnel) : activation + quota auprès du serveur éditeur.
+    # Sans --mode online, la licence reste 100 % hors-ligne (air-gap).
+    if a.mode == "online":
+        if not a.server:
+            sys.exit("Erreur : --server est requis avec --mode online.")
+        license_obj["mode"] = "online"
+        license_obj["server"] = a.server.rstrip("/")
+        license_obj["daily_quota"] = a.daily_quota
+        license_obj["on_unreachable"] = a.on_unreachable
+
     signature = b64(priv.sign(canonical(license_obj)))
     doc = {"license": license_obj, "signature": signature}
     with open(a.out, "w", encoding="utf-8") as fh:
@@ -110,6 +120,10 @@ def cmd_issue(a: argparse.Namespace) -> int:
     print(f"  clusters : {clusters if clusters == '*' else len(clusters)} "
           f"{'(illimité)' if clusters == '*' else 'autorisé(s)'}")
     print(f"  valable  : {license_obj['issued_at']} → {license_obj['expires_at']}")
+    print(f"  mode     : {license_obj.get('mode', 'offline')}"
+          + (f" (serveur {license_obj['server']}, quota {license_obj['daily_quota']}/j, "
+             f"injoignable → {license_obj['on_unreachable']})"
+             if a.mode == "online" else ""))
     return 0
 
 
@@ -153,6 +167,13 @@ def main() -> int:
                    help="UID(s) kube-system autorisés, séparés par des virgules "
                         "(défaut « * » = illimité)")
     i.add_argument("--out", default="guard-license.json", help="fichier de sortie")
+    i.add_argument("--mode", choices=["offline", "online"], default="offline",
+                   help="offline (défaut, air-gap) ou online (activation + quota)")
+    i.add_argument("--server", help="URL du serveur de licence (mode online)")
+    i.add_argument("--daily-quota", type=int, default=5,
+                   help="exécutions autorisées par 24 h (mode online, défaut 5)")
+    i.add_argument("--on-unreachable", choices=["offline", "deny"], default="offline",
+                   help="serveur injoignable : offline = repli autorisé, deny = refus")
     i.set_defaults(func=cmd_issue)
 
     v = sub.add_parser("verify", help="vérifier une licence avec la clé publique")

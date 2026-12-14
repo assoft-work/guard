@@ -102,12 +102,81 @@ def _cluster_uid() -> str | None:
         return None
 
 
-def verify_license() -> dict | None:
-    """Vérifie la licence hors-ligne. Lève LicenseError si invalide.
+def _verify_signed(token: dict, signature: bytes) -> None:
+    """Vérifie une signature Ed25519 (licence ou jeton de run) avec la clé
+    publique embarquée. Lève LicenseError si elle est invalide."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    try:
+        Ed25519PublicKey.from_public_bytes(_b64decode(EMBEDDED_PUBKEY)).verify(
+            signature, _canonical(token))
+    except (InvalidSignature, ValueError) as exc:
+        raise LicenseError("signature invalide (contenu falsifié ou non émis "
+                           "par l'éditeur).") from exc
 
-    Étapes : signature Ed25519 → expiration → périmètre (UID du cluster).
-    Renvoie le contenu de la licence (pour affichage), ou None si la
-    vérification est désactivée (build sans clé publique).
+
+def _online_authorize(doc: dict, license_obj: dict, uid: str | None) -> None:
+    """Mode « online » : demande au serveur de l'éditeur un jeton d'exécution
+    et décompte un crédit du quota journalier.
+
+    - quota dépassé / licence révoquée : le serveur répond par une erreur → refus ;
+    - serveur injoignable : selon `on_unreachable` (« offline » = repli autorisé
+      puisque la licence hors-ligne a déjà été validée, « deny » = refus).
+
+    En mode multi-produits / all, seul le processus parent appelle le serveur
+    (GUARD_MULTI non défini) ; les relances par produit ne reconsomment pas de
+    crédit.
+    """
+    import urllib.error
+    import urllib.request
+
+    server = str(license_obj.get("server", "")).rstrip("/")
+    if not server:
+        raise LicenseError("licence en mode « online » sans URL de serveur "
+                           "(champ « server »).")
+    on_unreachable = license_obj.get("on_unreachable", "offline")
+    payload = json.dumps({"license": doc, "cluster": uid}).encode("utf-8")
+    req = urllib.request.Request(server + "/authorize", data=payload,
+                                 headers={"Content-Type": "application/json"},
+                                 method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:  # réponse explicite (quota, révocation)
+        try:
+            msg = json.loads(exc.read().decode("utf-8")).get("error", exc.reason)
+        except (ValueError, OSError):
+            msg = exc.reason
+        raise LicenseError(f"activation refusée par le serveur : {msg}") from exc
+    except (urllib.error.URLError, OSError) as exc:
+        if on_unreachable == "deny":
+            raise LicenseError(
+                f"serveur de licence injoignable ({server}) et politique "
+                "« deny » : démarrage refusé.") from exc
+        print(f"[licence] serveur injoignable ({server}) — repli hors-ligne autorisé",
+              file=sys.stderr, flush=True)
+        return
+
+    # Jeton de run signé par l'éditeur : signature + expiration (15 min)
+    try:
+        token, sig = body["token"], _b64decode(body["signature"])
+    except (KeyError, TypeError) as exc:
+        raise LicenseError("réponse du serveur de licence mal formée.") from exc
+    _verify_signed(token, sig)
+    if datetime.now(timezone.utc) > _parse_ts(token["exp"]):
+        raise LicenseError("jeton d'exécution expiré (horloge décalée ?).")
+    remaining = token.get("remaining")
+    if remaining is not None:
+        print(f"[licence] exécution autorisée en ligne — {remaining} crédit(s) "
+              "restant(s) aujourd'hui", flush=True)
+
+
+def verify_license() -> dict | None:
+    """Vérifie la licence. Lève LicenseError si invalide.
+
+    Étapes : signature Ed25519 → expiration → périmètre (UID du cluster) →
+    (optionnel) activation en ligne + quota. Renvoie le contenu de la licence
+    (pour affichage), ou None si la vérification est désactivée (build sans clé).
     """
     if not EMBEDDED_PUBKEY:
         # Build de développement : aucune clé embarquée, on ne bloque pas.
@@ -161,11 +230,14 @@ def verify_license() -> dict | None:
             "licence émise dans le futur : horloge du système probablement "
             "incorrecte.")
 
-    # 4. Vérifier le périmètre (verrou au cluster)
+    # 4. Vérifier le périmètre (verrou au cluster) et, si besoin, préparer
+    #    l'UID pour l'activation en ligne. On n'interroge le cluster que si
+    #    c'est nécessaire (évite un appel kubectl inutile en air-gap pur).
     clusters = license_obj.get("clusters", "*")
+    online = license_obj.get("mode") == "online" and not os.environ.get("GUARD_MULTI")
+    uid = _cluster_uid() if (clusters != "*" or online) else None
     if clusters != "*":
         allowed = set(clusters if isinstance(clusters, list) else [clusters])
-        uid = _cluster_uid()
         if uid is None:
             # Cluster injoignable : on ne peut pas prouver le périmètre.
             # Autorisé uniquement pour l'analyse de fichiers.
@@ -176,6 +248,11 @@ def verify_license() -> dict | None:
             raise LicenseError(
                 "ce cluster n'est pas couvert par la licence "
                 f"(UID kube-system {uid}). Contactez l'éditeur.")
+
+    # 5. Mode en ligne (optionnel) : activation + quota auprès du serveur.
+    #    En multi-produits / all, seul le parent consomme un crédit.
+    if online:
+        _online_authorize(doc, license_obj, uid)
 
     return license_obj
 

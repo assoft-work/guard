@@ -689,8 +689,9 @@ guard/
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
 │   └── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
-├── tools/
-│   └── sign_license.py # ÉDITEUR UNIQUEMENT : génération de clés et signature des licences (jamais dans l'image)
+├── tools/              # ÉDITEUR UNIQUEMENT : jamais inclus dans l'image
+│   ├── sign_license.py  # génération de clés et signature des licences (offline et online)
+│   └── license_server.py # serveur d'activation + quota du mode en ligne (détient la clé privée)
 ├── .dockerignore       # exclut tools/, clés et licences du contexte de build
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -706,6 +707,7 @@ Le [Dockerfile](Dockerfile) décrit plus haut est l'**édition de développement
 - **Code compilé.** `entrypoint.py` et les scanners sont compilés en un binaire natif avec [Nuitka](https://nuitka.net/), sur une base [distroless](https://github.com/GoogleContainerTools/distroless). L'image ne contient **ni interpréteur Python, ni fichier `.py`, ni shell** : le contrôle de licence ne peut pas être contourné (`--entrypoint python` ou `--entrypoint /bin/sh` échouent).
 - **Licence signée, vérifiée hors-ligne.** Au démarrage, guard vérifie un fichier `guard-license.json` monté dans le conteneur : signature **Ed25519** (avec la clé publique de l'éditeur compilée en dur et non surchargeable), date d'expiration, puis **périmètre** — la licence peut être verrouillée à des clusters précis via l'UID du namespace `kube-system` (identifiant unique et stable du cluster). Aucun accès réseau n'est requis.
 - **Séparation des clés.** La clé **privée** de signature ne quitte jamais le poste de l'éditeur. Seule la clé **publique** est embarquée dans l'image.
+- **Deux modes.** Par défaut *offline* (air-gap, aucun réseau). Un mode *online* optionnel ajoute une activation réseau et un quota journalier pour les clients **connectés** (voir [Mode en ligne](#mode-en-ligne-optionnel-clients-connectés)).
 
 ### Côté éditeur
 
@@ -758,6 +760,76 @@ Au démarrage, un bandeau confirme la licence : `[licence] ACME Corp — plan en
 | Signature invalide (falsifiée ou autre éditeur) | `Démarrage refusé : signature de licence invalide` | `3` |
 | Licence expirée | `Démarrage refusé : licence expirée le ...` | `3` |
 | Cluster hors périmètre | `Démarrage refusé : ce cluster n'est pas couvert par la licence` | `3` |
+
+### Mode en ligne (optionnel, clients connectés)
+
+Pour des clients **connectés** (non air-gapped), guard peut exiger une activation réseau à chaque exécution, avec un quota journalier. Les clients air-gapped conservent une licence *offline* et ne sont pas concernés : une licence sans champ `mode` n'effectue **aucun** appel réseau.
+
+**Principe.** La licence porte `mode: online`, l'URL de votre serveur, un quota et une politique de repli. À chaque lancement, guard envoie `POST <server>/authorize`, reçoit un **jeton d'exécution signé** (Ed25519, valide 15 min, vérifié avec la clé publique déjà embarquée) et décompte un crédit. En mode `all`, seul le processus parent consomme un crédit (les relances par produit n'en reconsomment pas). Aucune dépendance n'est ajoutée à l'image (appel via `urllib` standard).
+
+**1. Émettre une licence en ligne** (côté éditeur) :
+
+```bash
+python tools/sign_license.py issue --key editeur.key \
+  --customer "ACME Corp" --days 365 \
+  --mode online --server https://licences.exemple.com --daily-quota 5 \
+  --on-unreachable offline \
+  --out acme-license.json
+```
+
+- `--daily-quota N` : exécutions autorisées par 24 h (comptées par client **et** par cluster).
+- `--on-unreachable offline|deny` : si le serveur est injoignable, `offline` autorise l'exécution (la licence hors-ligne reste vérifiée), `deny` la refuse.
+
+**2. Lancer le serveur de licence** sur votre infrastructure (il détient la clé privée ; [tools/license_server.py](tools/license_server.py)) :
+
+```bash
+python tools/license_server.py --key editeur.key --port 8080
+#   POST /authorize  -> vérifie la licence, applique le quota, renvoie un jeton signé
+#   GET  /health
+```
+
+Implémentation de référence (stdlib `http.server` + `sqlite3`) : à placer derrière un reverse proxy TLS en production, et éventuellement avec une base partagée à la place de SQLite. Le serveur et la clé privée ne sont **jamais** livrés au client.
+
+**3. Côté client** : identique au mode offline — le client monte sa licence `online`, guard contacte le serveur automatiquement. Quand l'exécution est autorisée, guard affiche en plus :
+
+```
+[licence] exécution autorisée en ligne — 4 crédit(s) restant(s) aujourd'hui
+```
+
+**Refus propres au mode en ligne :**
+
+| Situation | Message | Code retour |
+|-----------|---------|-------------|
+| Quota journalier atteint | `activation refusée par le serveur : quota journalier atteint (N/N)` | `3` |
+| Serveur injoignable, `on_unreachable: deny` | `serveur de licence injoignable ... démarrage refusé` | `3` |
+| Serveur injoignable, `on_unreachable: offline` | `serveur injoignable ... — repli hors-ligne autorisé` puis le scan démarre | `0` |
+
+**4. Tester le mode en ligne** (serveur + client `guard:prod`, dans WSL/Linux ; réutilise `lic/prod.key`, `lic/pub.txt` et la fixture `lic/proj` de la section précédente) :
+
+```bash
+# serveur de licence (clé privée) en arrière-plan sur le port 8080
+docker run -d --name guard-licsrv --network host -v "${PWD}:/w:ro" python:3.12-slim \
+  bash -c 'pip install -q cryptography && cd /w/tools && python license_server.py --key /w/lic/prod.key --db /tmp/q.db --port 8080'
+sleep 3
+
+# licence en ligne, quota 2, signée avec la même clé privée
+docker run --rm -v "${PWD}/tools:/tools:ro" -v "${PWD}/lic:/out" python:3.12-slim \
+  bash -c 'pip install -q cryptography && python /tools/sign_license.py issue --key /out/prod.key \
+    --customer ACME --mode online --server http://127.0.0.1:8080 --daily-quota 2 --out /out/online.json'
+
+# 3 exécutions : crédits 1 puis 0, la 3e refusée (quota atteint)
+for i in 1 2 3; do
+  echo "--- run $i ---"
+  docker run --rm --network host -v "${PWD}/lic/online.json:/license.json:ro" -v "${PWD}/lic/proj:/src:ro" \
+    guard:prod docker --skip-runtime --path /src 2>&1 | grep -E "licence|LICENCE"; echo "code=$?"
+done
+
+docker rm -f guard-licsrv
+```
+
+Résultat attendu : run 1 → `1 crédit(s) restant(s)` ; run 2 → `0 crédit(s) restant(s)` ; run 3 → `quota journalier atteint (2/2)`, `code=3`.
+
+> `--network host` permet au conteneur guard de joindre le serveur sur `127.0.0.1` (WSL/Linux). Sur Docker Desktop, utiliser plutôt l'adresse `host.docker.internal` dans le `--server` de la licence.
 
 ### Tester l'édition de production
 
@@ -875,5 +947,6 @@ Une cible air-gapped peut **reculer l'horloge** de sa machine pour prolonger une
 - [x] Scanner OpenShift : SCC, Routes, authentification, configuration du cluster, builds (`scripts/openshift.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [x] Édition sous licence (image compilée Nuitka sur distroless, licence Ed25519 hors-ligne, `Dockerfile.prod`)
+- [x] Mode en ligne optionnel : activation réseau + quota journalier pour clients connectés (`tools/license_server.py`)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
