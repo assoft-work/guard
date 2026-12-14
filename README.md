@@ -818,8 +818,9 @@ docker run --rm --entrypoint python guard:prod /app/scripts/kubernetes.py --help
 docker run --rm --entrypoint /bin/sh guard:prod -c 'echo bypass'; echo "code=$?"
 
 # E. tentative de neutralisation : la variable d'environnement ne doit rien changer
+#    (le bandeau [licence] s'affiche quand même)
 docker run --rm -e GUARD_LICENSE_PUBKEY= -v "${PWD}/lic/guard-license.json:/license.json:ro" \
-  -v "${PWD}/lic/proj:/src:ro" guard:prod kubernetes --path /src --skip-cluster | head -1
+  -v "${PWD}/lic/proj:/src:ro" guard:prod kubernetes --path /src --skip-cluster
 ```
 
 Résultat attendu :
