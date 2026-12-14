@@ -759,6 +759,97 @@ Au démarrage, un bandeau confirme la licence : `[licence] ACME Corp — plan en
 | Licence expirée | `Démarrage refusé : licence expirée le ...` | `3` |
 | Cluster hors périmètre | `Démarrage refusé : ce cluster n'est pas couvert par la licence` | `3` |
 
+### Tester l'édition de production
+
+Toutes les commandes se lancent **dans WSL (Ubuntu) ou sous Linux**, à la racine du dépôt. Les clés et licences de test restent dans un dossier `lic/` jetable (à ne jamais committer — l'ajouter à `.gitignore`).
+
+**a) Générer une paire de clés, construire l'image, émettre une licence**
+
+```bash
+mkdir -p lic
+
+# clé privée -> lic/prod.key ; clé publique -> lic/pub.txt
+docker run --rm -v "${PWD}/tools/sign_license.py:/sign.py:ro" -v "${PWD}/lic:/out" \
+  python:3.12-slim bash -c 'pip install -q cryptography; \
+    python /sign.py keygen --out-private /out/prod.key | grep -oE "[A-Za-z0-9+/]{42,}={0,2}" > /out/pub.txt'
+
+# image de production (la clé publique est compilée en dur ; compilation Nuitka : plusieurs minutes)
+docker build -f Dockerfile.prod --build-arg GUARD_LICENSE_PUBKEY="$(cat lic/pub.txt)" -t guard:prod .
+
+# licence valide d'un an
+docker run --rm -v "${PWD}/tools/sign_license.py:/sign.py:ro" -v "${PWD}/lic:/out" \
+  python:3.12-slim bash -c 'pip install -q cryptography; \
+    python /sign.py issue --key /out/prod.key --customer "ACME" --days 365 --out /out/guard-license.json'
+```
+
+**b) Préparer une fixture et une licence falsifiée**
+
+```bash
+mkdir -p lic/proj
+cat > lic/proj/pod.yaml <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata: {name: p}
+spec:
+  containers:
+  - name: c
+    image: nginx:latest
+    securityContext: {privileged: true, runAsUser: 0}
+EOF
+cp lic/guard-license.json lic/bad.json && sed -i 's/"enterprise"/"ultimate"/' lic/bad.json
+```
+
+**c) Les tests**
+
+```bash
+# A. licence valide -> bandeau licence puis scan
+docker run --rm -v "${PWD}/lic/guard-license.json:/license.json:ro" -v "${PWD}/lic/proj:/src:ro" \
+  guard:prod kubernetes --path /src --skip-cluster --min-severity HIGH
+
+# B. aucune licence -> refus
+docker run --rm -v "${PWD}/lic/proj:/src:ro" guard:prod kubernetes --path /src --skip-cluster; echo "code=$?"
+
+# C. licence falsifiée -> refus
+docker run --rm -v "${PWD}/lic/bad.json:/license.json:ro" -v "${PWD}/lic/proj:/src:ro" \
+  guard:prod kubernetes --path /src --skip-cluster; echo "code=$?"
+
+# D. ni interpréteur Python ni shell : contournement impossible
+docker run --rm --entrypoint python guard:prod /app/scripts/kubernetes.py --help; echo "code=$?"
+docker run --rm --entrypoint /bin/sh guard:prod -c 'echo bypass'; echo "code=$?"
+
+# E. tentative de neutralisation : la variable d'environnement ne doit rien changer
+docker run --rm -e GUARD_LICENSE_PUBKEY= -v "${PWD}/lic/guard-license.json:/license.json:ro" \
+  -v "${PWD}/lic/proj:/src:ro" guard:prod kubernetes --path /src --skip-cluster | head -1
+```
+
+Résultat attendu :
+- **A** → `[licence] ACME — plan enterprise — valable jusqu'au ...` puis le rapport (`K8S-W01` privileged CRITICAL, `K8S-W04` root HIGH...) ;
+- **B** → `Démarrage refusé : licence introuvable`, `code=3` ;
+- **C** → `Démarrage refusé : signature de licence invalide`, `code=3` ;
+- **D** → `exec: "python": executable file not found` puis `stat /bin/sh: no such file`, `code=127` pour chacun ;
+- **E** → le bandeau licence s'affiche **quand même** : la clé compilée en dur ne peut pas être désactivée via l'environnement.
+
+**d) Autres cas utiles**
+
+```bash
+# licence expirée (date d'expiration dans le passé)
+docker run --rm -v "${PWD}/tools/sign_license.py:/sign.py:ro" -v "${PWD}/lic:/out" \
+  python:3.12-slim bash -c 'pip install -q cryptography; \
+    python /sign.py issue --key /out/prod.key --customer "ACME" --days -1 --out /out/exp.json'
+docker run --rm -v "${PWD}/lic/exp.json:/license.json:ro" -v "${PWD}/lic/proj:/src:ro" \
+  guard:prod kubernetes --path /src --skip-cluster; echo "code=$?"   # -> licence expirée, code=3
+
+# licence verrouillée à un cluster : récupérer l'UID puis émettre pour ce seul cluster
+#   kubectl get namespace kube-system -o jsonpath='{.metadata.uid}'
+#   python tools/sign_license.py issue --key editeur.key --clusters <uid> --out ...
+```
+
+**e) Nettoyer**
+
+```bash
+rm -rf lic
+```
+
 ### Limite connue
 
 Une cible air-gapped peut **reculer l'horloge** de sa machine pour prolonger une licence expirée, et le conteneur étant éphémère, cela ne peut pas être totalement empêché. La protection repose donc aussi sur la **valeur récurrente** (mises à jour des CVE et des scanners, qu'une licence périmée ne reçoit pas) et sur les **conditions contractuelles** de la licence. Le fichier signé est une bonne clôture, pas un coffre-fort.
