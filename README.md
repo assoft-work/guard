@@ -817,11 +817,15 @@ docker run --rm -v "${PWD}/tools:/tools:ro" -v "${PWD}/lic:/out" python:3.12-sli
   bash -c 'pip install -q cryptography && python /tools/sign_license.py issue --key /out/prod.key \
     --customer ACME --mode online --server http://127.0.0.1:8080 --daily-quota 2 --out /out/online.json'
 
-# 3 exécutions : crédits 1 puis 0, la 3e refusée (quota atteint)
+# 3 exécutions : crédits 1 puis 0, la 3e refusée (quota atteint).
+# Le scan s'exécute à chaque fois ; on filtre ici pour n'afficher que les lignes
+# de licence/crédit (retirer « | grep ... » pour voir aussi les findings DKR-...).
+# ${PIPESTATUS[0]} = code de guard (et non celui de grep, qui serait toujours 0).
 for i in 1 2 3; do
   echo "--- run $i ---"
   docker run --rm --network host -v "${PWD}/lic/online.json:/license.json:ro" -v "${PWD}/lic/proj:/src:ro" \
-    guard:prod docker --skip-runtime --path /src 2>&1 | grep -E "licence|LICENCE"; echo "code=$?"
+    guard:prod docker --skip-runtime --path /src 2>&1 | grep -iE "licence"
+  echo "code=${PIPESTATUS[0]}"
 done
 
 docker rm -f guard-licsrv
