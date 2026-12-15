@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Image guard de PRODUCTION : code compilé (Nuitka) sur base distroless,
 # avec vérification de licence embarquée (clé publique compilée en dur).
 #
@@ -13,6 +14,9 @@
 #   docker build -f Dockerfile.prod \
 #     --build-arg GUARD_LICENSE_PUBKEY="ksSBzZVCCNYiV+ePyEzQMJUuLgTBCwTB7ALTZCLH65g=" \
 #     -t guard:prod .
+#
+# BuildKit est requis (cache ccache/pip via --mount=type=cache). Il est actif
+# par défaut sur Docker Desktop ; sinon exporter  DOCKER_BUILDKIT=1  avant le build.
 #
 # Utilisation (le client monte sa licence) :
 #   docker run --rm -v ./guard-license.json:/license.json:ro \
@@ -44,11 +48,15 @@ RUN apk add --no-cache curl \
 FROM python:3.12-bookworm AS build
 ARG GUARD_LICENSE_PUBKEY=""
 
+# ccache : accélère la recompilation C de Nuitka (réutilise les objets déjà
+# compilés, même quand la clé publique — donc entrypoint.c — change).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends build-essential patchelf \
+ && apt-get install -y --no-install-recommends build-essential patchelf ccache \
  && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir \
+# Cache pip persistant entre builds (ne sert que si cette couche est rejouée).
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install \
       nuitka==2.5.4 \
       pyyaml==6.0.2 \
       python-hcl2==7.3.1 \
@@ -68,9 +76,16 @@ RUN test -n "${GUARD_LICENSE_PUBKEY}" \
 
 # Les scanners sont importés dynamiquement (importlib) : il faut les inclure
 # explicitement. PYTHONPATH rend scripts/ importable à la compilation.
-ENV PYTHONPATH=/src/scripts
-RUN python -m nuitka \
+# Caches persistants : ccache (objets C) + cache interne de Nuitka. Ils survivent
+# aux rebuilds grâce à BuildKit, donc un changement de clé ne recompile que le peu
+# qui a vraiment changé. --jobs parallélise la compilation C sur tous les cœurs.
+ENV PYTHONPATH=/src/scripts \
+    CCACHE_DIR=/root/.cache/ccache
+RUN --mount=type=cache,target=/root/.cache/ccache \
+    --mount=type=cache,target=/root/.cache/Nuitka \
+    python -m nuitka \
       --standalone \
+      --jobs=$(nproc) \
       --output-dir=/build \
       --output-filename=guard \
       --include-module=docker \
