@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions) · [Scanner GitLab CI](#16-scanner-gitlab-ci) · [Scanner Grafana](#17-scanner-grafana) · [Scanner Harness](#18-scanner-harness) · [Scanner Jenkins](#19-scanner-jenkins)
-  - [Rapports, sévérités et codes retour](#20-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#21-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Grafana](#tester-grafana) · [Harness](#tester-harness) · [Jenkins](#tester-jenkins) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions) · [Scanner GitLab CI](#16-scanner-gitlab-ci) · [Scanner Grafana](#17-scanner-grafana) · [Scanner Harness](#18-scanner-harness) · [Scanner Jenkins](#19-scanner-jenkins) · [Scanner Loki](#20-scanner-loki)
+  - [Rapports, sévérités et codes retour](#21-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#22-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Grafana](#tester-grafana) · [Harness](#tester-harness) · [Jenkins](#tester-jenkins) · [Loki](#tester-loki) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -68,6 +68,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Grafana | [scripts/grafana.py](scripts/grafana.py) | 35 contrôles : CVE, accès anonyme, mot de passe par défaut, SSO ouvert, exposition, durcissement, droits sur les Secrets, identifiants en clair, sources de données ; `values` Helm, Flux, Argo CD, `grafana.ini`, opérateur, manifests et cluster. Voir [Scanner Grafana](#17-scanner-grafana). |
 | Harness | [scripts/harness.py](scripts/harness.py) | 34 contrôles : pipelines et templates (injection, approbation, étapes privilégiées, scans ignorés), secrets, connecteurs, déclencheurs, dépendances non épinglées, delegate (version, droits, jeton, socket Docker) ; fichiers YAML et cluster. Voir [Scanner Harness](#18-scanner-harness). |
 | Jenkins | [scripts/jenkins.py](scripts/jenkins.py) | 32 contrôles (analyse statique) : Jenkinsfile et bibliothèques partagées (secret interpolé par Groovy, injection du titre de PR ou d'un paramètre, build sur le contrôleur, `docker.sock`, `curl \| sh`), configuration JCasC et values Helm (sécurité désactivée, droits anonymes, inscription libre, exécuteurs sur le contrôleur, Job DSL sans bac à sable), plugins sans version, version de Jenkins (CVE-2024-23897, CVE-2024-43044). Voir [Scanner Jenkins](#19-scanner-jenkins). |
+| Loki | [scripts/loki.py](scripts/loki.py) | 21 contrôles du stockage des logs : version, accès sans authentification, exposition, droits sur les Secrets, identifiants en clair, conservation (volume temporaire, rétention) ; `values` Helm, Flux, Argo CD, manifests et cluster. Voir [Scanner Loki](#20-scanner-loki). |
 
 ## Lancer avec Docker
 
@@ -94,6 +95,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 grafana [options]` | Scanner Grafana, avec toutes ses options |
 | `guard:1.0 harness [options]` | Scanner Harness seul (pipelines et delegate), avec toutes ses options |
 | `guard:1.0 jenkins [options]` (alias `jnk`) | Scanner Jenkins seul (pipelines, configuration, version), avec toutes ses options |
+| `guard:1.0 loki [options]` | Scanner Loki (logs), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -656,7 +658,37 @@ Les valeurs `${VAR}` de JCasC et les secrets chiffrés par Jenkins (`{AQAAAB...}
 
 Commandes de test avec un dépôt volontairement vulnérable : [Tester Jenkins](#tester-jenkins).
 
-### 20. Rapports, sévérités et codes retour
+### 20. Scanner Loki
+
+Audite **Grafana Loki**, le stockage des logs. Deux sources, analysées séparément ou ensemble :
+- **Fichiers** (`--path`) : `values` Helm, HelmRelease Flux, Application Argo CD, ConfigMaps et manifests, configuration Loki. Aucun cluster requis.
+- **Cluster** : installation en place, reconnue par son image (`grafana/loki`).
+
+Ce qui est contrôlé :
+- **versions** : CVE-2021-36156, version qui ne reçoit plus de correctifs, image non épinglée ; la version est déduite de celle du chart si aucun tag n'est indiqué ;
+- **accès** : Loki sans authentification, API de suppression et des règles ouvertes, NetworkPolicy absente ;
+- **exposition** : LoadBalancer, NodePort ou Ingress sans authentification (CRITICAL si `auth_enabled: false`), TLS absent ;
+- **droits** : lecture de tous les Secrets du cluster (droit donné par défaut par le chart), conteneur root ou privilégié ;
+- **secrets** : identifiants en clair (S3, gateway), clé privée, MinIO intégré avec les identifiants par défaut ;
+- **conservation** : logs sur un volume temporaire (`emptyDir`), rétention absente, stockage objet en HTTP, schéma de test.
+
+`auth_enabled: true` active seulement la séparation par tenant (en-tête `X-Scope-OrgID`) : Loki n'authentifie jamais lui-même, il faut un proxy devant.
+
+**Droits nécessaires** (lecture seule) : `deployments`, `statefulsets`, `daemonsets`, `services`, `ingresses`, `networkpolicies`, `configmaps`, `clusterroles`, `clusterrolebindings`. Les Secrets ne sont jamais lus ; si la configuration de Loki s'y trouve, `LOK-I02` (INFO) le signale.
+
+**Exemptions** : un commentaire `# guard:ignore LOK-A01,LOK-K02` vaut pour tout le fichier ; annotation `guard/ignore` sur un objet Kubernetes.
+
+| Objectif | Commande |
+|----------|----------|
+| Configuration versionnée (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 loki --path /src --skip-cluster` |
+| Loki du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 loki` |
+| Cluster précis + fichiers | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 loki --context mon-cluster --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 loki --path /src --skip-cluster --fail-on HIGH` |
+| Liste des contrôles | `docker run --rm guard:1.0 loki --list-checks` |
+
+Commandes de test, avec une installation rapide dans kind : [Tester Loki](#tester-loki).
+
+### 21. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -701,7 +733,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 21. Tester en local avec kind (WSL / Linux)
+### 22. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -1808,10 +1840,78 @@ rm -rf /tmp/jnk-demo
 
 Résultat attendu : `JNK-C01` `authorizationStrategy: unsecured` (CRITICAL), `JNK-V01` / `JNK-V02` Jenkins 2.426.1 vulnérable à CVE-2024-23897 et CVE-2024-43044 (CRITICAL), `JNK-P01` jeton Sonar interpolé par Groovy, `JNK-P02` titre de PR dans `sh`, `JNK-S01` jeton en clair, `JNK-A03` `curl | bash`, `JNK-C04` exécuteurs sur le contrôleur, `JNK-C06` inscription libre (HIGH), `JNK-D01` bibliothèque sur `main`, `JNK-D02` `maven:latest`, `JNK-V03` version ancienne (MEDIUM), `JNK-A01` `agent any` (LOW), soit `CRITICAL: 3  HIGH: 6  MEDIUM: 3  LOW: 1` ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester Loki
+
+`values` volontairement vulnérables, sans cluster :
+
+```bash
+mkdir -p /tmp/loki-demo
+cat > /tmp/loki-demo/values.yaml <<'EOF'
+deploymentMode: SingleBinary
+loki:
+  auth_enabled: false
+  image: {tag: 3.4.2}
+  storage: {type: filesystem}
+  compactor: {retention_enabled: true, delete_request_store: filesystem}
+  limits_config: {retention_period: 90d}
+  useTestSchema: true
+singleBinary:
+  replicas: 1
+  persistence: {enabled: false}
+gateway:
+  service: {type: LoadBalancer}
+  basicAuth: {enabled: false, username: loki, password: P4ssLoki2026}
+minio: {enabled: true}
+EOF
+
+docker run --rm -v /tmp/loki-demo:/src:ro guard:1.0 loki --path /src --skip-cluster
+docker run --rm -v /tmp/loki-demo:/src:ro guard:1.0 loki --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+```
+
+Résultat attendu (1 CRITICAL, 3 HIGH, 4 MEDIUM, 1 LOW) : `LOK-E01` Loki ouvert et exposé (CRITICAL), `LOK-K01` logs sur volume temporaire, `LOK-S01` mot de passe en clair, `LOK-S03` identifiants MinIO par défaut (HIGH) ; dernière commande : `code=1`.
+
+Vraie installation de Loki dans kind, supprimée après le test (`helm` vient de l'image guard) :
+
+```bash
+# helm et kubectl de l'image guard, branchés sur le cluster kind
+H="docker run --rm -i --network kind $KUBE -e HOME=/tmp --entrypoint sh guard:1.0"
+
+# 1. Installer
+$H <<'EOF'
+helm repo add grafana https://grafana.github.io/helm-charts
+helm install loki grafana/loki --version 6.29.0 -n guard-loki --create-namespace -f - <<'YAML'
+deploymentMode: SingleBinary
+loki: {auth_enabled: false, commonConfig: {replication_factor: 1}, storage: {type: filesystem}, useTestSchema: true}
+singleBinary:
+  replicas: 1
+  persistence: {enabled: false}
+  extraVolumes: [{name: data, emptyDir: {}}]
+  extraVolumeMounts: [{name: data, mountPath: /var/loki}]
+backend: {replicas: 0}
+read: {replicas: 0}
+write: {replicas: 0}
+gateway: {enabled: false}
+test: {enabled: false}
+lokiCanary: {enabled: false}
+chunksCache: {enabled: false}
+resultsCache: {enabled: false}
+YAML
+EOF
+
+# 2. Scanner
+docker run --rm --network kind $KUBE guard:1.0 loki
+
+# 3. Désinstaller
+$H -c 'helm uninstall loki -n guard-loki'
+$K delete namespace guard-loki
+```
+
+Résultat attendu (2 HIGH, 4 MEDIUM, 1 LOW) : `LOK-R01` lecture de tous les Secrets, `LOK-K01` volume temporaire (HIGH), `LOK-V02`, `LOK-A01`, `LOK-A04`, `LOK-K02` (MEDIUM), `LOK-A03` (LOW).
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions + GitLab CI + Grafana + Harness + Jenkins (code / projet / cluster du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions + GitLab CI + Grafana + Harness + Jenkins + Loki (code / projet / cluster du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -1917,6 +2017,12 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `JNK-S` / `JNK-A` | Secrets et agents Jenkins | secret en clair, clé privée, secret affiché, fichier sensible archivé ; build sur le contrôleur, `docker.sock`, `curl \| sh`, TLS désactivé, analyse non bloquante |
 | `JNK-D` | Dépendances Jenkins | bibliothèque partagée sur une branche, image d'agent non épinglée, `@Grab`, plugin sans version |
 | `JNK-C` / `JNK-V` | Configuration et versions Jenkins | sécurité désactivée, droits anonymes, inscription libre, exécuteurs sur le contrôleur, Job DSL sans bac à sable, signatures dangereuses ; CVE-2024-23897, CVE-2024-43044, version ancienne |
+| `LOK-V` | Versions de Loki | CVE, version plus maintenue, image non épinglée |
+| `LOK-A` | Accès à Loki | sans authentification, suppression et règles ouvertes, NetworkPolicy absente |
+| `LOK-E` | Exposition de Loki | LoadBalancer, NodePort ou Ingress sans authentification, TLS absent |
+| `LOK-R` | Droits de Loki | lecture de tous les Secrets, conteneur root ou privilégié |
+| `LOK-S` | Secrets de Loki | identifiant en clair, clé privée, MinIO par défaut |
+| `LOK-K` | Conservation des logs | volume temporaire, rétention absente, stockage objet en HTTP, schéma de test |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
 | `ANS-C` | Configuration Ansible | `host_key_checking = False`, `StrictHostKeyChecking=no`, mot de passe Vault dans le dépôt, fichiers temporaires lisibles par tous, certificats Galaxy, `log_path` |
 | `ANS-S` | Secrets Ansible | mot de passe de connexion / become en clair, secrets dans les variables et les tâches, `vault.yml` non chiffré, clé privée, `no_log` absent, `debug` d'un secret |
@@ -1941,6 +2047,7 @@ docker run --rm guard:1.0 gitlab-ci --list-checks
 docker run --rm guard:1.0 grafana --list-checks
 docker run --rm guard:1.0 harness --list-checks
 docker run --rm guard:1.0 jenkins --list-checks
+docker run --rm guard:1.0 loki --list-checks
 ```
 
 ## Structure du dépôt
@@ -1966,7 +2073,8 @@ guard/
 │   ├── gitlab-ci.py    # scanner GitLab CI (19 contrôles, analyse statique des pipelines)
 │   ├── grafana.py      # scanner Grafana (35 contrôles : versions, accès, durcissement, secrets, sources de données)
 │   ├── harness.py      # scanner Harness (34 contrôles : pipelines, connecteurs, déclencheurs, delegate)
-│   └── jenkins.py      # scanner Jenkins (32 contrôles : pipelines, JCasC, plugins, version)
+│   ├── jenkins.py      # scanner Jenkins (32 contrôles : pipelines, JCasC, plugins, version)
+│   └── loki.py         # scanner Loki (21 contrôles : accès, exposition, droits, secrets, conservation)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -2002,6 +2110,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Grafana : accès, exposition, durcissement, sources de données (`scripts/grafana.py`)
 - [x] Scanner Harness : pipelines, connecteurs, déclencheurs, delegate (`scripts/harness.py`)
 - [x] Scanner Jenkins : pipelines, configuration JCasC, plugins, version (`scripts/jenkins.py`)
+- [x] Scanner Loki : accès, exposition, droits, secrets, conservation des logs (`scripts/loki.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Vault, Prometheus, SonarQube...
