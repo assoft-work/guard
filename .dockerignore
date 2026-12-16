@@ -12,3 +12,6 @@ tools/
 *.key
 *.pem
 guard-license.json
+
+# ceinture : jamais de clés/licences de test dans le contexte de build
+lic/
