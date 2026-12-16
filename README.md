@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy)
-  - [Rapports, sévérités et codes retour](#10-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#11-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible)
+  - [Rapports, sévérités et codes retour](#11-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#12-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -58,6 +58,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Terraform | [scripts/terraform.py](scripts/terraform.py) | 56 contrôles (analyse statique, AWS / Azure / Google Cloud) : état et backend, versions et modules, secrets (providers, ressources, `.tfvars`, variables, outputs), réseau ouvert à Internet, stockage public ou non chiffré, IAM trop large, calcul et journalisation ; code `.tf` et plans JSON. Voir [Scanner Terraform](#7-scanner-terraform). |
 | OpenShift | [scripts/openshift.py](scripts/openshift.py) | 39 contrôles propres à OpenShift : SCC (privileged, RunAsAny, accès à l'hôte, SCC accordée à tous, droit `use`, pods admis en privileged/anyuid), Routes (sans TLS, HTTP accepté, clé privée), authentification (kubeadmin, fournisseurs d'identité, jetons OAuth), configuration du cluster (TLS, audit, chiffrement etcd, registres, version), BuildConfig, ImageStream, Template, DeploymentConfig. Voir [Scanner OpenShift](#8-scanner-openshift). |
 | Alloy | [scripts/alloy.py](scripts/alloy.py) | 25 contrôles de la collecte des logs, métriques et traces (Alloy, Promtail, Grafana Agent) : versions, interface ouverte, exposition, droits sur les Secrets, accès à l'hôte, identifiants en clair, échanges ; `*.alloy`, `values` Helm, Flux, Argo CD, manifests et cluster. Voir [Scanner Alloy](#9-scanner-alloy). |
+| Ansible | [scripts/ansible.py](scripts/ansible.py) | 28 contrôles (analyse statique) : `ansible.cfg` (clés d'hôte SSH, mot de passe Vault dans le dépôt), secrets en clair (inventaires, `group_vars`, rôles, playbooks, tâches), fichiers vault non chiffrés, `no_log`, tâches dangereuses (`curl \| sh`, `validate_certs: false`, GPG ignoré, 0777, `NOPASSWD: ALL`, SELinux / pare-feu, SSH), WinRM, `requirements.yml`. Voir [Scanner Ansible](#10-scanner-ansible). |
 
 ## Lancer avec Docker
 
@@ -74,6 +75,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
 | `guard:1.0 terraform [options]` (alias `tf`) | Scanner Terraform seul (code et plans JSON), avec toutes ses options |
 | `guard:1.0 alloy [options]` (alias `promtail`) | Scanner Alloy, avec toutes ses options |
+| `guard:1.0 ansible [options]` | Scanner Ansible seul (playbooks, rôles, inventaires), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -85,7 +87,7 @@ Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
-- Terraform n'analyse que des fichiers : il est ignoré si aucun `--path` n'est fourni ;
+- Terraform et Ansible n'analysent que des fichiers : ils sont ignorés si aucun `--path` n'est fourni ;
 - `--files-only` force l'analyse des fichiers uniquement (CI) ;
 - une **synthèse globale** par produit est affichée à la fin, `--json` produit un **rapport fusionné** (champ `product`), et le code retour est 1 si `--fail-on` est atteint sur au moins un produit, 2 en cas d'erreur ou si aucun produit n'a pu être analysé.
 
@@ -306,7 +308,40 @@ Ce qui est contrôlé :
 
 Commandes de test, avec une installation rapide dans kind : [Tester Alloy](#tester-alloy).
 
-### 10. Rapports, sévérités et codes retour
+### 10. Scanner Ansible
+
+Analyse **statique** d'un projet Ansible : aucun accès aux hôtes, aucun binaire `ansible` requis.
+
+Fichiers reconnus (`--path`, parcours récursif) :
+- `ansible.cfg` ;
+- **playbooks** (YAML contenant des plays `hosts:`) : `vars`, `environment`, `roles` et leurs paramètres, `pre_tasks`, `tasks`, `post_tasks`, `handlers`, y compris dans les `block` / `rescue` / `always` ;
+- **rôles** : `tasks/`, `handlers/`, `defaults/`, `vars/` ;
+- **variables** : `group_vars/`, `host_vars/` ;
+- **inventaires** INI (`hosts`, `inventory`, `*.ini` sous `inventory/`) et YAML (`all:`) ;
+- `requirements.yml` (rôles et collections) ;
+- fichiers de `files/` et `templates/` : recherche de clés privées et de jetons.
+
+Les fichiers chiffrés par Ansible Vault (`$ANSIBLE_VAULT`) et les valeurs `!vault` sont considérés comme protégés. Les valeurs Jinja (`{{ vault_db_password }}`) ne sont jamais signalées comme des secrets en clair ; seules les **constantes** le sont.
+
+Ce qui est contrôlé :
+- **configuration** : `host_key_checking = False`, `StrictHostKeyChecking=no`, `git accept_hostkey`, fichier de mot de passe Vault dans le dépôt (`.vault_pass`, `vault_password_file` ; un script client `#!` est accepté), `allow_world_readable_tmpfiles`, certificats Galaxy ignorés, `log_path` ;
+- **secrets** : `ansible_password` / `ansible_become_pass` en clair, mots de passe, jetons et en-têtes `Bearer` en clair dans les variables et les tâches, fichier `vault.yml` / `secrets.yml` non chiffré, clé privée, tâche avec un mot de passe sans `no_log: true`, secret affiché par `debug` ;
+- **tâches** : `curl | sh`, `validate_certs: false`, téléchargement HTTP ou `get_url` sans `checksum`, `disable_gpg_check` / `allow_unauthenticated` / `gpgcheck: false`, `mode: "0777"` ou `o+w` (sticky bit `1777` toléré), `NOPASSWD: ALL`, SELinux désactivé, pare-feu arrêté, `PermitRootLogin yes`, `{{ variable }}` dans `shell` sans `| quote`, `state: latest` ;
+- **inventaire** : connexion en `root`, WinRM en HTTP, `basic` ou certificat ignoré ;
+- **dépendances** : rôle ou collection sans version, sur une branche git, en plage de versions, ou téléchargé en HTTP.
+
+**Exemptions** : un commentaire `# guard:ignore ANS-T06,ANS-S06` sur la ligne au-dessus de la tâche (ou dans la tâche) ignore ces contrôles pour cette tâche (à justifier).
+
+| Objectif | Commande |
+|----------|----------|
+| Projet Ansible du dossier courant | `docker run --rm -v ${PWD}:/src:ro guard:1.0 ansible --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 ansible --path /src --fail-on HIGH` |
+| Rapport JSON | `docker run --rm -v ${PWD}:/src -v ${PWD}:/out guard:1.0 ansible --path /src --json /out/rapport-ansible.json` |
+| Liste des contrôles | `docker run --rm guard:1.0 ansible --list-checks` |
+
+Commandes de test avec un projet volontairement vulnérable : [Tester Ansible](#tester-ansible).
+
+### 11. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -351,7 +386,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 11. Tester en local avec kind (WSL / Linux)
+### 12. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -728,10 +763,68 @@ $K delete namespace guard-alloy
 
 Résultat attendu : 1 CRITICAL, 3 HIGH, 3 MEDIUM, 5 LOW : `ALY-E01` interface exposée avec débogage en direct (CRITICAL), `ALY-R01` lecture de tous les Secrets et `ALY-R02` `nodes/proxy` (droits par défaut du chart), `ALY-S01` mot de passe en clair dans la ConfigMap (HIGH).
 
+#### Tester Ansible
+
+Pas besoin d'hôte ni de cluster : on écrit un petit projet volontairement vulnérable dans `/tmp/ansible-demo`.
+
+```bash
+mkdir -p /tmp/ansible-demo/group_vars/all /tmp/ansible-demo/inventory && cd /tmp/ansible-demo
+
+cat > ansible.cfg <<'EOF'
+[defaults]
+inventory = inventory/hosts
+host_key_checking = False
+vault_password_file = .vault_pass
+EOF
+echo "MotDePasseVault" > .vault_pass
+
+cat > inventory/hosts <<'EOF'
+[web]
+web1 ansible_host=10.0.0.1 ansible_user=root ansible_password=Root123!
+EOF
+
+cat > group_vars/all/vault.yml <<'EOF'
+db_password: "P@ssw0rd2024"
+EOF
+
+cat > site.yml <<'EOF'
+- name: Déployer
+  hosts: web
+  tasks:
+    - name: Installer docker
+      shell: curl -fsSL https://get.docker.com | sh
+
+    - name: Télécharger un outil
+      get_url:
+        url: http://downloads.example.com/tool.tar.gz
+        dest: /opt/tool.tar.gz
+        mode: "0777"
+        validate_certs: false
+
+    - name: sudo sans mot de passe
+      lineinfile:
+        path: /etc/sudoers.d/deploy
+        line: "deploy ALL=(ALL) NOPASSWD: ALL"
+        create: true
+
+    - name: Créer l'utilisateur de la base
+      mysql_user:
+        name: app
+        password: "{{ db_password }}"
+EOF
+
+docker run --rm -v /tmp/ansible-demo:/src:ro guard:1.0 ansible --path /src
+docker run --rm -v /tmp/ansible-demo:/src:ro guard:1.0 ansible --path /src --fail-on HIGH; echo "code=$?"
+
+cd - && rm -rf /tmp/ansible-demo
+```
+
+Résultat attendu : `ANS-C02` mot de passe Vault dans le dépôt (CRITICAL, fichier et `ansible.cfg`), `ANS-C01` `host_key_checking = False` (HIGH), `ANS-S01` `ansible_password` en clair (HIGH), `ANS-S02` / `ANS-S05` `db_password` dans un `vault.yml` non chiffré (HIGH), `ANS-T01` `curl | sh` (HIGH), `ANS-T06` mode 0777 (HIGH), `ANS-T07` `NOPASSWD: ALL` (HIGH), `ANS-T02` / `ANS-T03` TLS désactivé et HTTP (MEDIUM), `ANS-S06` mot de passe sans `no_log` (MEDIUM), puis `ANS-T04` sans checksum et `ANS-I01` connexion root (LOW) ; `code=1` avec `--fail-on HIGH`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy (code du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible (code / projet du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -796,6 +889,10 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `TF-D` | Données (cloud) | bucket public, base publique, chiffrement au repos et en transit, sauvegardes, suppression, rotation KMS, versioning |
 | `TF-I` | IAM (cloud) | `*` sur `*`, `service:*`, `Principal "*"`, `AdministratorAccess`, clés longue durée, `roles/owner`, `Owner` Azure |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
+| `ANS-C` | Configuration Ansible | `host_key_checking = False`, `StrictHostKeyChecking=no`, mot de passe Vault dans le dépôt, fichiers temporaires lisibles par tous, certificats Galaxy, `log_path` |
+| `ANS-S` | Secrets Ansible | mot de passe de connexion / become en clair, secrets dans les variables et les tâches, `vault.yml` non chiffré, clé privée, `no_log` absent, `debug` d'un secret |
+| `ANS-T` | Tâches Ansible | `curl \| sh`, `validate_certs: false`, HTTP, sans checksum, GPG ignoré, 0777, `NOPASSWD: ALL`, SELinux / pare-feu, SSH affaibli, `shell` sans `quote`, `state: latest` |
+| `ANS-I` / `ANS-D` | Inventaire et dépendances | connexion root, WinRM sans TLS vérifié ; rôles et collections non épinglés ou en HTTP |
 
 ```powershell
 docker run --rm guard:1.0 docker --list-checks
@@ -805,6 +902,7 @@ docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
 docker run --rm guard:1.0 terraform --list-checks
 docker run --rm guard:1.0 alloy --list-checks
+docker run --rm guard:1.0 ansible --list-checks
 ```
 
 ## Structure du dépôt
@@ -820,7 +918,8 @@ guard/
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
 │   ├── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
-│   └── alloy.py        # scanner Alloy (25 contrôles : versions, accès, droits, secrets, échanges)
+│   ├── alloy.py        # scanner Alloy (25 contrôles : versions, accès, droits, secrets, échanges)
+│   └── ansible.py      # scanner Ansible (28 contrôles, analyse statique des playbooks, rôles, inventaires)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -846,6 +945,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Terraform : code, variables, état, plans JSON (`scripts/terraform.py`)
 - [x] Scanner OpenShift : SCC, Routes, authentification, configuration du cluster, builds (`scripts/openshift.py`)
 - [x] Scanner Alloy, Promtail et Grafana Agent (`scripts/alloy.py`)
+- [x] Scanner Ansible : configuration, secrets, tâches, inventaires, dépendances (`scripts/ansible.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
-- [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
+- [ ] Scanners suivants : Vault, Prometheus, Grafana, ELK, SonarQube...

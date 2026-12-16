@@ -9,12 +9,12 @@ Usage :
   guard list                                  liste des produits disponibles
 
 Produits : docker, kubernetes (alias k8s), openshift (alias ocp), helm, argocd (alias argo),
-           terraform (alias tf), alloy (alias promtail).
+           terraform (alias tf), alloy (alias promtail), ansible.
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
   --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform,
-                       configuration Alloy) – répétable
+                       configuration Alloy, projets Ansible) – répétable
   --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
   --include-system      kubernetes / openshift / helm / argocd : inclure les namespaces système
   --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
@@ -24,7 +24,7 @@ Options communes (plusieurs produits / all) :
 
 Le démon Docker et le cluster Kubernetes sont audités automatiquement s'ils sont
 joignables ; sinon seuls les fichiers (--path) sont analysés pour ce produit.
-Terraform n'analyse que des fichiers : il est ignoré sans --path.
+Terraform et Ansible n'analysent que des fichiers : ils sont ignorés sans --path.
 """
 
 from __future__ import annotations
@@ -53,6 +53,8 @@ PRODUCTS = {
                   "label": "Terraform (code IaC, variables, état, plans JSON)"},
     "alloy": {"script": "alloy.py", "skip_live": "--skip-cluster", "cluster": True,
               "label": "Grafana Alloy (collecte des logs et métriques)"},
+    "ansible": {"script": "ansible.py", "skip_live": None,
+                "label": "Ansible (playbooks, rôles, inventaires, ansible.cfg)"},
 }
 ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
            "ocp": "openshift", "okd": "openshift", "promtail": "alloy"}
