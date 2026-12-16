@@ -14,7 +14,8 @@ Produits : docker, kubernetes (alias k8s), openshift (alias ocp), helm, argocd (
            elastic (alias elk, elasticsearch, kibana, logstash), fluxcd (alias flux),
            github-actions (alias gha, github), gitlab-ci (alias gitlab, glc),
            grafana, harness, jenkins (alias jnk, jenkinsfile), loki,
-           prometheus (alias prom, alertmanager), spinnaker (alias spin).
+           prometheus (alias prom, alertmanager), spinnaker (alias spin),
+           travis-ci (alias travis, trv).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
@@ -29,7 +30,7 @@ Options communes (plusieurs produits / all) :
 
 Le démon Docker et le cluster Kubernetes sont audités automatiquement s'ils sont
 joignables ; sinon seuls les fichiers (--path) sont analysés pour ce produit.
-Terraform, Ansible, Azure Pipelines, CircleCI, GitHub Actions, GitLab CI et Jenkins n'analysent que des fichiers : ils sont ignorés sans --path.
+Terraform, Ansible, Azure Pipelines, CircleCI, GitHub Actions, GitLab CI, Jenkins et Travis CI n'analysent que des fichiers : ils sont ignorés sans --path.
 """
 
 from __future__ import annotations
@@ -84,6 +85,8 @@ PRODUCTS = {
                    "label": "Prometheus et Alertmanager (métriques, alertes)"},
     "spinnaker": {"script": "spinnaker.py", "skip_live": "--skip-cluster", "cluster": True,
                   "label": "Spinnaker (installation, configuration, pipelines)"},
+    "travis-ci": {"script": "travis-ci.py", "skip_live": None,
+                  "label": "Travis CI (.travis.yml, imports, déploiements)"},
 }
 ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
            "ocp": "openshift", "okd": "openshift", "promtail": "alloy",
@@ -95,7 +98,8 @@ ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "te
            "gitlab": "gitlab-ci", "glc": "gitlab-ci", "gitlabci": "gitlab-ci",
            "jnk": "jenkins", "jenkinsfile": "jenkins",
            "prom": "prometheus", "alertmanager": "prometheus",
-           "spin": "spinnaker"}
+           "spin": "spinnaker",
+           "travis": "travis-ci", "trv": "travis-ci"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
