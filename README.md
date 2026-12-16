@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible)
-  - [Rapports, sévérités et codes retour](#11-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#12-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines)
+  - [Rapports, sévérités et codes retour](#12-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#13-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -59,6 +59,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | OpenShift | [scripts/openshift.py](scripts/openshift.py) | 39 contrôles propres à OpenShift : SCC (privileged, RunAsAny, accès à l'hôte, SCC accordée à tous, droit `use`, pods admis en privileged/anyuid), Routes (sans TLS, HTTP accepté, clé privée), authentification (kubeadmin, fournisseurs d'identité, jetons OAuth), configuration du cluster (TLS, audit, chiffrement etcd, registres, version), BuildConfig, ImageStream, Template, DeploymentConfig. Voir [Scanner OpenShift](#8-scanner-openshift). |
 | Alloy | [scripts/alloy.py](scripts/alloy.py) | 25 contrôles de la collecte des logs, métriques et traces (Alloy, Promtail, Grafana Agent) : versions, interface ouverte, exposition, droits sur les Secrets, accès à l'hôte, identifiants en clair, échanges ; `*.alloy`, `values` Helm, Flux, Argo CD, manifests et cluster. Voir [Scanner Alloy](#9-scanner-alloy). |
 | Ansible | [scripts/ansible.py](scripts/ansible.py) | 28 contrôles (analyse statique) : `ansible.cfg` (clés d'hôte SSH, mot de passe Vault dans le dépôt), secrets en clair (inventaires, `group_vars`, rôles, playbooks, tâches), fichiers vault non chiffrés, `no_log`, tâches dangereuses (`curl \| sh`, `validate_certs: false`, GPG ignoré, 0777, `NOPASSWD: ALL`, SELinux / pare-feu, SSH), WinRM, `requirements.yml`. Voir [Scanner Ansible](#10-scanner-ansible). |
+| Azure Pipelines | [scripts/azure-pipelines.py](scripts/azure-pipelines.py) | 18 contrôles (analyse statique) : injection de script par macro ou paramètre, déploiement en production non restreint, secrets en clair ou affichés, fichiers sensibles publiés en artefact, `System.AccessToken` persisté ou envoyé hors d'Azure DevOps, modèles et images non épinglés, agents auto-hébergés sur les PR, `curl \| sh`, TLS désactivé, absence d'analyse de sécurité. Voir [Scanner Azure Pipelines](#11-scanner-azure-pipelines). |
 
 ## Lancer avec Docker
 
@@ -76,6 +77,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 terraform [options]` (alias `tf`) | Scanner Terraform seul (code et plans JSON), avec toutes ses options |
 | `guard:1.0 alloy [options]` (alias `promtail`) | Scanner Alloy, avec toutes ses options |
 | `guard:1.0 ansible [options]` | Scanner Ansible seul (playbooks, rôles, inventaires), avec toutes ses options |
+| `guard:1.0 azure-pipelines [options]` (alias `azure`, `azp`, `azure-devops`) | Scanner Azure Pipelines seul (pipelines et modèles YAML), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -87,7 +89,7 @@ Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
-- Terraform et Ansible n'analysent que des fichiers : ils sont ignorés si aucun `--path` n'est fourni ;
+- Terraform, Ansible et Azure Pipelines n'analysent que des fichiers : ils sont ignorés si aucun `--path` n'est fourni ;
 - `--files-only` force l'analyse des fichiers uniquement (CI) ;
 - une **synthèse globale** par produit est affichée à la fin, `--json` produit un **rapport fusionné** (champ `product`), et le code retour est 1 si `--fail-on` est atteint sur au moins un produit, 2 en cas d'erreur ou si aucun produit n'a pu être analysé.
 
@@ -341,7 +343,43 @@ Ce qui est contrôlé :
 
 Commandes de test avec un projet volontairement vulnérable : [Tester Ansible](#tester-ansible).
 
-### 11. Rapports, sévérités et codes retour
+### 11. Scanner Azure Pipelines
+
+Analyse **statique** des pipelines Azure DevOps : aucun accès à l'organisation Azure DevOps, aucun jeton requis.
+
+Fichiers analysés (`--path`, parcours récursif) : `azure-pipelines*.yml`, les YAML des dossiers `.azure-pipelines/`, `.azuredevops/`, `.pipelines/`, `pipelines/`, et tout YAML contenant des étapes Azure Pipelines (`task:`, `script:`, `bash:`, `pwsh:`, `powershell:`), donc aussi les **modèles** (templates) locaux. Les workflows GitHub (`.github/`) et les fichiers `.gitlab-ci.yml` sont ignorés.
+
+Contrôles (18, préfixe `AZP-`) :
+- **déclencheurs et injection** : donnée contrôlée par l'auteur d'un commit ou d'une PR insérée par macro dans un script (`$(Build.SourceVersionMessage)` HIGH, nom de branche MEDIUM), paramètre `string` sans `values:` inséré par `${{ parameters.x }}`, déploiement vers un environnement de production sans condition sur la branche principale ;
+- **secrets** : secret en clair (`variables`, `env`, `inputs` d'une tâche, ligne de commande), clé privée (CRITICAL), secret ou environnement complet affiché, fichier sensible publié en artefact (`.env`, `tfstate`, `kubeconfig`, clé) ;
+- **jeton** : `persistCredentials: true` sur le checkout, `System.AccessToken` envoyé vers une URL hors d'Azure DevOps ;
+- **dépendances** : dépôt de modèles (`resources.repositories`) sans `ref` ou sur une branche, image de conteneur (`container`, `services`, `resources.containers`) non épinglée ;
+- **exécution et agents** : agent auto-hébergé (`pool: name`) avec un déclencheur `pr` actif, `curl | sh` / `iwr | iex`, TLS désactivé, `--privileged` / `docker.sock`, analyse de sécurité avec `continueOnError: true`, YAML invalide ;
+- **pipeline** : aucune analyse de sécurité (Microsoft Security DevOps, Advanced Security, CredScan, SonarQube, Snyk, gitleaks, trivy, semgrep, guard...).
+
+Les valeurs qui sont des références (`$(maVariable)`, `$(System.AccessToken)`, groupes de variables) ne sont jamais signalées comme des secrets ; une valeur d'exemple (`changeme`, `example`...) est signalée en LOW. Les macros passées par `env:` puis utilisées entre guillemets (`"$MSG"`) ne sont pas signalées.
+
+**Exemptions** : un commentaire `# guard:ignore AZP-D02,AZP-R01` sur la ligne concernée ou la ligne au-dessus ignore ces contrôles (à justifier).
+
+| Objectif | Commande |
+|----------|----------|
+| Pipelines du dépôt courant | `docker run --rm -v ${PWD}:/src:ro guard:1.0 azure-pipelines --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 azure-pipelines --path /src --fail-on HIGH` |
+| Rapport JSON | `docker run --rm -v ${PWD}:/src -v ${PWD}:/out guard:1.0 azure-pipelines --path /src --json /out/rapport-azp.json` |
+| Liste des contrôles | `docker run --rm guard:1.0 azure-pipelines --list-checks` |
+
+Exemple d'étape dans une pipeline Azure DevOps (agent Linux avec Docker) :
+
+```yaml
+- script: docker run --rm -v $(Build.SourcesDirectory):/src:ro guard:1.0 azure-pipelines --path /src --fail-on HIGH
+  displayName: guard (Azure Pipelines)
+```
+
+Commandes de test avec une pipeline volontairement vulnérable : [Tester Azure Pipelines](#tester-azure-pipelines).
+
+Les alias `azure`, `azp` et `azure-devops` sont acceptés (`guard:1.0 azp --path /src`).
+
+### 12. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -386,7 +424,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 12. Tester en local avec kind (WSL / Linux)
+### 13. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -821,10 +859,65 @@ cd - && rm -rf /tmp/ansible-demo
 
 Résultat attendu : `ANS-C02` mot de passe Vault dans le dépôt (CRITICAL, fichier et `ansible.cfg`), `ANS-C01` `host_key_checking = False` (HIGH), `ANS-S01` `ansible_password` en clair (HIGH), `ANS-S02` / `ANS-S05` `db_password` dans un `vault.yml` non chiffré (HIGH), `ANS-T01` `curl | sh` (HIGH), `ANS-T06` mode 0777 (HIGH), `ANS-T07` `NOPASSWD: ALL` (HIGH), `ANS-T02` / `ANS-T03` TLS désactivé et HTTP (MEDIUM), `ANS-S06` mot de passe sans `no_log` (MEDIUM), puis `ANS-T04` sans checksum et `ANS-I01` connexion root (LOW) ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester Azure Pipelines
+
+Pas besoin d'organisation Azure DevOps : on écrit une pipeline volontairement vulnérable dans `/tmp/azp-demo`.
+
+```bash
+mkdir -p /tmp/azp-demo
+cat > /tmp/azp-demo/azure-pipelines.yml <<'EOF'
+trigger: [main]
+pr: [main]
+
+resources:
+  repositories:
+    - repository: templates
+      type: github
+      name: mon-org/pipeline-templates
+      endpoint: github-conn
+      ref: refs/heads/main
+
+variables:
+  API_TOKEN: "a1b2c3d4e5f6g7h8"
+
+pool:
+  name: agents-internes
+
+jobs:
+  - job: build
+    container: node:latest
+    steps:
+      - checkout: self
+        persistCredentials: true
+      - script: |
+          echo "Commit : $(Build.SourceVersionMessage)"
+          curl -sSL https://get.example.com/install.sh | bash
+          curl -k https://registry.interne/api/ping
+      - task: PublishPipelineArtifact@1
+        inputs:
+          targetPath: infra/terraform.tfstate
+          artifact: etat
+  - deployment: prod
+    environment: production
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+            - script: kubectl apply -f k8s/
+EOF
+
+docker run --rm -v /tmp/azp-demo:/src:ro guard:1.0 azure-pipelines --path /src
+docker run --rm -v /tmp/azp-demo:/src:ro guard:1.0 azp --path /src --fail-on HIGH; echo "code=$?"
+
+rm -rf /tmp/azp-demo
+```
+
+Résultat attendu (3 HIGH, 6 MEDIUM, 2 LOW) : `AZP-T01` `$(Build.SourceVersionMessage)` dans le script, `AZP-S01` `API_TOKEN` en clair et `AZP-R02` `curl | bash` (HIGH) ; `AZP-T03` déploiement `production` sans condition de branche, `AZP-S04` `terraform.tfstate` publié en artefact, `AZP-D01` modèles sur `refs/heads/main`, `AZP-D02` `node:latest`, `AZP-R01` agent auto-hébergé avec `pr:` et `AZP-R03` `curl -k` (MEDIUM) ; `AZP-P01` `persistCredentials` et `AZP-C01` aucune analyse de sécurité (LOW) ; `code=1` avec `--fail-on HIGH`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible (code / projet du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines (code / projet du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -888,6 +981,9 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `TF-N` | Réseau (cloud) | Security Group / NSG / pare-feu ouvert à Internet, HTTP en clair, TLS 1.0/1.1, IP publique, API Kubernetes managée exposée |
 | `TF-D` | Données (cloud) | bucket public, base publique, chiffrement au repos et en transit, sauvegardes, suppression, rotation KMS, versioning |
 | `TF-I` | IAM (cloud) | `*` sur `*`, `service:*`, `Principal "*"`, `AdministratorAccess`, clés longue durée, `roles/owner`, `Owner` Azure |
+| `AZP-T` / `AZP-P` | Déclencheurs et jeton Azure Pipelines | macro `$(Build.SourceVersionMessage)` / nom de branche dans un script, `${{ parameters.x }}` libre, déploiement en production non restreint, `persistCredentials`, `System.AccessToken` envoyé hors d'Azure DevOps |
+| `AZP-S` | Secrets Azure Pipelines | secret en clair (`variables`, `env`, `inputs`, commande), clé privée, secret ou environnement affiché, fichier sensible publié en artefact |
+| `AZP-D` / `AZP-R` / `AZP-C` | Dépendances, agents et analyse | modèles (`resources.repositories`) et images non épinglés, agent auto-hébergé sur les PR, `curl \| sh`, TLS désactivé, `--privileged`, analyse non bloquante, aucune analyse de sécurité |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
 | `ANS-C` | Configuration Ansible | `host_key_checking = False`, `StrictHostKeyChecking=no`, mot de passe Vault dans le dépôt, fichiers temporaires lisibles par tous, certificats Galaxy, `log_path` |
 | `ANS-S` | Secrets Ansible | mot de passe de connexion / become en clair, secrets dans les variables et les tâches, `vault.yml` non chiffré, clé privée, `no_log` absent, `debug` d'un secret |
@@ -903,6 +999,7 @@ docker run --rm guard:1.0 argocd --list-checks
 docker run --rm guard:1.0 terraform --list-checks
 docker run --rm guard:1.0 alloy --list-checks
 docker run --rm guard:1.0 ansible --list-checks
+docker run --rm guard:1.0 azure-pipelines --list-checks
 ```
 
 ## Structure du dépôt
@@ -919,7 +1016,8 @@ guard/
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
 │   ├── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
 │   ├── alloy.py        # scanner Alloy (25 contrôles : versions, accès, droits, secrets, échanges)
-│   └── ansible.py      # scanner Ansible (28 contrôles, analyse statique des playbooks, rôles, inventaires)
+│   ├── ansible.py      # scanner Ansible (28 contrôles, analyse statique des playbooks, rôles, inventaires)
+│   └── azure-pipelines.py # scanner Azure Pipelines (18 contrôles, analyse statique des pipelines et modèles)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -946,6 +1044,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner OpenShift : SCC, Routes, authentification, configuration du cluster, builds (`scripts/openshift.py`)
 - [x] Scanner Alloy, Promtail et Grafana Agent (`scripts/alloy.py`)
 - [x] Scanner Ansible : configuration, secrets, tâches, inventaires, dépendances (`scripts/ansible.py`)
+- [x] Scanner Azure Pipelines : pipelines et modèles YAML (`scripts/azure-pipelines.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Vault, Prometheus, Grafana, ELK, SonarQube...

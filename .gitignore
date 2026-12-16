@@ -13,6 +13,11 @@ venv/
 .env.*
 !.env.example
 
+# Clés et licences de test (ne jamais committer)
+lic/
+*.key
+guard-license.json
+
 # Éditeurs / OS
 .vscode/
 .idea/

@@ -9,12 +9,13 @@ Usage :
   guard list                                  liste des produits disponibles
 
 Produits : docker, kubernetes (alias k8s), openshift (alias ocp), helm, argocd (alias argo),
-           terraform (alias tf), alloy (alias promtail), ansible.
+           terraform (alias tf), alloy (alias promtail), ansible,
+           azure-pipelines (alias azure, azp, azure-devops).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
   --path CHEMIN         dossier à analyser (Dockerfiles, manifests, charts, code Terraform,
-                       configuration Alloy, projets Ansible) – répétable
+                       configuration Alloy, projets Ansible, pipelines) – répétable
   --files-only          n'analyser que les fichiers (ni démon Docker, ni cluster)
   --include-system      kubernetes / openshift / helm / argocd : inclure les namespaces système
   --min-severity NIV    INFO | LOW | MEDIUM | HIGH | CRITICAL (défaut LOW)
@@ -24,7 +25,7 @@ Options communes (plusieurs produits / all) :
 
 Le démon Docker et le cluster Kubernetes sont audités automatiquement s'ils sont
 joignables ; sinon seuls les fichiers (--path) sont analysés pour ce produit.
-Terraform et Ansible n'analysent que des fichiers : ils sont ignorés sans --path.
+Terraform, Ansible et Azure Pipelines n'analysent que des fichiers : ils sont ignorés sans --path.
 """
 
 from __future__ import annotations
@@ -55,9 +56,12 @@ PRODUCTS = {
               "label": "Grafana Alloy (collecte des logs et métriques)"},
     "ansible": {"script": "ansible.py", "skip_live": None,
                 "label": "Ansible (playbooks, rôles, inventaires, ansible.cfg)"},
+    "azure-pipelines": {"script": "azure-pipelines.py", "skip_live": None,
+                        "label": "Azure Pipelines (azure-pipelines.yml, modèles, étapes, agents)"},
 }
 ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
-           "ocp": "openshift", "okd": "openshift", "promtail": "alloy"}
+           "ocp": "openshift", "okd": "openshift", "promtail": "alloy",
+           "azure": "azure-pipelines", "azp": "azure-pipelines", "azure-devops": "azure-pipelines"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
@@ -155,13 +159,13 @@ def run_many(products: list[str], argv: list[str]) -> int:
 
     # ---- Synthèse globale ---------------------------------------------------
     print(f"\n{'=' * 70}\nSYNTHÈSE GLOBALE\n{'=' * 70}")
-    print(f"  {'Produit':<12} {'CRIT':>5} {'HIGH':>5} {'MED':>5} {'LOW':>5} {'INFO':>5}  Statut")
+    print(f"  {'Produit':<15} {'CRIT':>5} {'HIGH':>5} {'MED':>5} {'LOW':>5} {'INFO':>5}  Statut")
     for product, status, findings in summary:
         if findings is None:
-            print(f"  {product:<12} {'-':>5} {'-':>5} {'-':>5} {'-':>5} {'-':>5}  {status}")
+            print(f"  {product:<15} {'-':>5} {'-':>5} {'-':>5} {'-':>5} {'-':>5}  {status}")
             continue
         c = {s: sum(1 for f in findings if f["severity"] == s) for s in SEVERITIES}
-        print(f"  {product:<12} {c['CRITICAL']:>5} {c['HIGH']:>5} {c['MEDIUM']:>5} {c['LOW']:>5} {c['INFO']:>5}  {status}")
+        print(f"  {product:<15} {c['CRITICAL']:>5} {c['HIGH']:>5} {c['MEDIUM']:>5} {c['LOW']:>5} {c['INFO']:>5}  {status}")
 
     if opts.json:
         try:
@@ -189,7 +193,7 @@ def main() -> int:
         return 0
     if args and args[0] == "list":
         for name, info in PRODUCTS.items():
-            print(f"  {name:<12} {info['label']}")
+            print(f"  {name:<15} {info['label']}")
         return 0
 
     if not args or args[0].startswith("-"):
