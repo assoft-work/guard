@@ -6,3 +6,10 @@ README.md
 **/__pycache__
 **/*.pyc
 *.json
+
+# Outil de signature de licences et clés/licences de test : NE JAMAIS inclure dans l'image
+tools/
+lic/
+*.key
+*.pem
+guard-license.json

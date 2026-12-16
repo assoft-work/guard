@@ -36,14 +36,247 @@ Terraform, Ansible, Azure Pipelines, CircleCI, GitHub Actions, GitLab CI, Jenkin
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts")
+
+# ---------------------------------------------------------------------------
+# Vérification de licence (hors-ligne, air-gap)
+# ---------------------------------------------------------------------------
+# Clé PUBLIQUE de l'éditeur, encodée en base64 (32 octets Ed25519 bruts).
+# La clé PRIVÉE correspondante ne quitte jamais le poste de l'éditeur.
+#
+# En PRODUCTION, le build remplace la valeur de _BAKED_PUBKEY par la vraie clé
+# (Dockerfile.prod) : elle est alors COMPILÉE EN DUR par Nuitka et ne peut pas
+# être surchargée — un client ne peut donc pas désactiver le contrôle avec
+# « -e GUARD_LICENSE_PUBKEY= ». La variable d'environnement n'est consultée que
+# si aucune clé n'est compilée (pratique pour les tests en développement).
+# Vide partout => vérification désactivée (build de développement).
+_BAKED_PUBKEY = ""  # @@PUBKEY@@ (remplacé au build de production — ne pas renommer ce marqueur)
+EMBEDDED_PUBKEY = _BAKED_PUBKEY or os.environ.get("GUARD_LICENSE_PUBKEY", "")
+LICENSE_PATH = os.environ.get("GUARD_LICENSE", "/license.json")
+# Tolérance d'horloge : une licence émise "dans le futur" de moins de 24 h
+# reste acceptée (décalages de fuseau / NTP).
+CLOCK_SKEW_SECONDS = 24 * 3600
+
+
+class LicenseError(Exception):
+    """Licence absente, illisible, falsifiée, expirée ou hors périmètre."""
+
+
+def _b64decode(value: str) -> bytes:
+    return base64.b64decode(value.strip() + "=" * (-len(value.strip()) % 4))
+
+
+def _canonical(license_obj: dict) -> bytes:
+    """Forme canonique signée : JSON trié, compact, UTF-8.
+
+    L'outil de signature de l'éditeur DOIT produire exactement cette forme,
+    sinon la signature ne sera jamais valide.
+    """
+    return json.dumps(license_obj, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False).encode("utf-8")
+
+
+def _parse_ts(value: str) -> datetime:
+    """Lit un horodatage ISO 8601 (avec ou sans 'Z') en UTC."""
+    ts = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+
+
+def _cluster_uid() -> str | None:
+    """UID du namespace kube-system : identifiant stable et unique du cluster.
+
+    Sert de verrou matériel (node-locking). Renvoie None si le cluster n'est
+    pas joignable (ex. analyse de fichiers seule)."""
+    if not shutil.which("kubectl"):
+        return None
+    try:
+        p = subprocess.run(
+            ["kubectl", "get", "namespace", "kube-system", "-o",
+             "jsonpath={.metadata.uid}"],
+            capture_output=True, text=True, timeout=15)
+        uid = p.stdout.strip()
+        return uid or None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _verify_signed(token: dict, signature: bytes) -> None:
+    """Vérifie une signature Ed25519 (licence ou jeton de run) avec la clé
+    publique embarquée. Lève LicenseError si elle est invalide."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    try:
+        Ed25519PublicKey.from_public_bytes(_b64decode(EMBEDDED_PUBKEY)).verify(
+            signature, _canonical(token))
+    except (InvalidSignature, ValueError) as exc:
+        raise LicenseError("signature invalide (contenu falsifié ou non émis "
+                           "par l'éditeur).") from exc
+
+
+def _online_authorize(doc: dict, license_obj: dict, uid: str | None) -> None:
+    """Mode « online » : demande au serveur de l'éditeur un jeton d'exécution
+    et décompte un crédit du quota journalier.
+
+    - quota dépassé / licence révoquée : le serveur répond par une erreur → refus ;
+    - serveur injoignable : selon `on_unreachable` (« offline » = repli autorisé
+      puisque la licence hors-ligne a déjà été validée, « deny » = refus).
+
+    En mode multi-produits / all, seul le processus parent appelle le serveur
+    (GUARD_MULTI non défini) ; les relances par produit ne reconsomment pas de
+    crédit.
+    """
+    import urllib.error
+    import urllib.request
+
+    server = str(license_obj.get("server", "")).rstrip("/")
+    if not server:
+        raise LicenseError("licence en mode « online » sans URL de serveur "
+                           "(champ « server »).")
+    on_unreachable = license_obj.get("on_unreachable", "offline")
+    payload = json.dumps({"license": doc, "cluster": uid}).encode("utf-8")
+    req = urllib.request.Request(server + "/authorize", data=payload,
+                                 headers={"Content-Type": "application/json"},
+                                 method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:  # réponse explicite (quota, révocation)
+        try:
+            msg = json.loads(exc.read().decode("utf-8")).get("error", exc.reason)
+        except (ValueError, OSError):
+            msg = exc.reason
+        raise LicenseError(f"activation refusée par le serveur : {msg}") from exc
+    except (urllib.error.URLError, OSError) as exc:
+        if on_unreachable == "deny":
+            raise LicenseError(
+                f"serveur de licence injoignable ({server}) et politique "
+                "« deny » : démarrage refusé.") from exc
+        print(f"[licence] serveur injoignable ({server}) — repli hors-ligne autorisé",
+              file=sys.stderr, flush=True)
+        return
+
+    # Jeton de run signé par l'éditeur : signature + expiration (15 min)
+    try:
+        token, sig = body["token"], _b64decode(body["signature"])
+    except (KeyError, TypeError) as exc:
+        raise LicenseError("réponse du serveur de licence mal formée.") from exc
+    _verify_signed(token, sig)
+    if datetime.now(timezone.utc) > _parse_ts(token["exp"]):
+        raise LicenseError("jeton d'exécution expiré (horloge décalée ?).")
+    remaining = token.get("remaining")
+    if remaining is not None:
+        print(f"[licence] exécution autorisée en ligne — {remaining} crédit(s) "
+              "restant(s) aujourd'hui", flush=True)
+
+
+def verify_license() -> dict | None:
+    """Vérifie la licence. Lève LicenseError si invalide.
+
+    Étapes : signature Ed25519 → expiration → périmètre (UID du cluster) →
+    (optionnel) activation en ligne + quota. Renvoie le contenu de la licence
+    (pour affichage), ou None si la vérification est désactivée (build sans clé).
+    """
+    if not EMBEDDED_PUBKEY:
+        # Build de développement : aucune clé embarquée, on ne bloque pas.
+        return None
+
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PublicKey,
+        )
+    except ImportError as exc:  # dépendance manquante dans l'image
+        raise LicenseError(
+            "le module 'cryptography' est requis pour vérifier la licence "
+            "(ajoutez-le à l'image)."
+        ) from exc
+
+    # 1. Lire le fichier de licence
+    if not os.path.exists(LICENSE_PATH):
+        raise LicenseError(
+            f"licence introuvable ({LICENSE_PATH}). Montez votre fichier :\n"
+            f"  docker run ... -v /chemin/guard-license.json:{LICENSE_PATH}:ro ...")
+    try:
+        with open(LICENSE_PATH, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        license_obj = doc["license"]
+        signature = _b64decode(doc["signature"])
+    except (OSError, ValueError, KeyError) as exc:
+        raise LicenseError(f"fichier de licence illisible ou mal formé : {exc}") from exc
+
+    # 2. Vérifier la signature (authenticité + intégrité)
+    try:
+        pubkey = Ed25519PublicKey.from_public_bytes(_b64decode(EMBEDDED_PUBKEY))
+        pubkey.verify(signature, _canonical(license_obj))
+    except (InvalidSignature, ValueError) as exc:
+        raise LicenseError("signature de licence invalide (fichier falsifié "
+                           "ou non émis par l'éditeur).") from exc
+
+    # 3. Vérifier l'expiration et la date d'émission
+    now = datetime.now(timezone.utc)
+    try:
+        expires_at = _parse_ts(license_obj["expires_at"])
+        issued_at = _parse_ts(license_obj["issued_at"])
+    except (KeyError, ValueError) as exc:
+        raise LicenseError(f"dates de licence invalides : {exc}") from exc
+    if now > expires_at:
+        raise LicenseError(
+            f"licence expirée le {expires_at.date()}. Contactez l'éditeur "
+            "pour un renouvellement.")
+    if (issued_at - now).total_seconds() > CLOCK_SKEW_SECONDS:
+        raise LicenseError(
+            "licence émise dans le futur : horloge du système probablement "
+            "incorrecte.")
+
+    # 4. Vérifier le périmètre (verrou au cluster) et, si besoin, préparer
+    #    l'UID pour l'activation en ligne. On n'interroge le cluster que si
+    #    c'est nécessaire (évite un appel kubectl inutile en air-gap pur).
+    clusters = license_obj.get("clusters", "*")
+    online = license_obj.get("mode") == "online" and not os.environ.get("GUARD_MULTI")
+    uid = _cluster_uid() if (clusters != "*" or online) else None
+    if clusters != "*":
+        allowed = set(clusters if isinstance(clusters, list) else [clusters])
+        if uid is None:
+            # Cluster injoignable : on ne peut pas prouver le périmètre.
+            # Autorisé uniquement pour l'analyse de fichiers.
+            raise LicenseError(
+                "licence restreinte à des clusters précis mais aucun cluster "
+                "joignable pour le vérifier. Montez un kubeconfig valide.")
+        if uid not in allowed:
+            raise LicenseError(
+                "ce cluster n'est pas couvert par la licence "
+                f"(UID kube-system {uid}). Contactez l'éditeur.")
+
+    # 5. Mode en ligne (optionnel) : activation + quota auprès du serveur.
+    #    En multi-produits / all, seul le parent consomme un crédit.
+    if online:
+        _online_authorize(doc, license_obj, uid)
+
+    return license_obj
+
+
+def enforce_license() -> None:
+    """Point de contrôle : affiche un bandeau ou refuse de démarrer."""
+    try:
+        info = verify_license()
+    except LicenseError as exc:
+        print(f"\n[LICENCE] Démarrage refusé : {exc}", file=sys.stderr)
+        sys.exit(3)
+    if info is not None:
+        exp = _parse_ts(info["expires_at"]).date()
+        who = info.get("customer", "?")
+        plan = info.get("plan", "?")
+        print(f"[licence] {who} — plan {plan} — valable jusqu'au {exp}", flush=True)
+
 PRODUCTS = {
     "docker": {"script": "docker.py", "skip_live": "--skip-runtime",
                "label": "Docker (Dockerfiles, démon, conteneurs, images)"},
@@ -233,6 +466,8 @@ def main() -> int:
         for name, info in PRODUCTS.items():
             print(f"  {name:<15} {info['label']}")
         return 0
+
+    enforce_license()  # au-dela d'ici, un scan va demarrer : licence exigee
 
     if not args or args[0].startswith("-"):
         run_single("docker", args)  # compatibilité : docker par défaut
