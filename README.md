@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd)
-  - [Rapports, sévérités et codes retour](#15-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#16-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions)
+  - [Rapports, sévérités et codes retour](#16-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#17-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -63,6 +63,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | CircleCI | [scripts/circleci.py](scripts/circleci.py) | 18 contrôles (analyse statique) : injection de commande par `<< >>` (branche, message de commit, paramètres), déploiement non restreint ni approuvé, secrets en clair ou affichés, fichiers sensibles en artefact, `add_ssh_keys` et contextes sans restriction, orbs et images non épinglés, runners auto-hébergés, `curl \| sh`, TLS désactivé, absence d'analyse de sécurité. Voir [Scanner CircleCI](#12-scanner-circleci). |
 | Elastic | [scripts/elastic.py](scripts/elastic.py) | 35 contrôles de la pile ELK (Elasticsearch, Kibana, Logstash, Beats) : versions, sécurité désactivée, exposition, identifiants en clair, TLS, droits, continuité ; fichiers de configuration, pipelines, `values` Helm, ECK, Flux, Argo CD, manifests et cluster. Voir [Scanner Elastic](#13-scanner-elastic). |
 | Flux CD | [scripts/fluxcd.py](scripts/fluxcd.py) | 26 contrôles : version et CVE connues, sources (HTTP, signature non vérifiée, passCredentials), déploiements (compte de service, namespace système, force, état), secrets (values, Secrets non chiffrés par SOPS, clés privées, webhooks), automatisation d'images, notifications, versions des charts, installation (multi-locataires, kubeconfig distants, récepteur exposé). Voir [Scanner Flux CD](#14-scanner-flux-cd). |
+| GitHub Actions | [scripts/github-actions.py](scripts/github-actions.py) | 21 contrôles (analyse statique des workflows) : `pull_request_target` avec checkout de la PR, injection `${{ github.event... }}` dans `run`, permissions du `GITHUB_TOKEN`, secrets en clair ou affichés, actions et images non épinglées, Dependabot, runners auto-hébergés, `curl \| sh`. Voir [Scanner GitHub Actions](#15-scanner-github-actions). |
 
 ## Lancer avec Docker
 
@@ -84,6 +85,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 circleci [options]` (alias `circle`, `cci`) | Scanner CircleCI seul (`.circleci/config.yml`), avec toutes ses options |
 | `guard:1.0 elastic [options]` (alias `elk`, `elasticsearch`, `kibana`, `logstash`) | Scanner Elastic, avec toutes ses options |
 | `guard:1.0 fluxcd [options]` (alias `flux`) | Scanner Flux CD seul (dépôt GitOps et installation), avec toutes ses options |
+| `guard:1.0 github-actions [options]` (alias `gha`, `github`) | Scanner GitHub Actions seul (workflows du dépôt), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -95,7 +97,7 @@ Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
-- Terraform, Ansible, Azure Pipelines et CircleCI n'analysent que des fichiers : ils sont ignorés si aucun `--path` n'est fourni ;
+- Terraform, Ansible, Azure Pipelines, CircleCI et GitHub Actions n'analysent que des fichiers : ils sont ignorés si aucun `--path` n'est fourni ;
 - `--files-only` force l'analyse des fichiers uniquement (CI) ;
 - une **synthèse globale** par produit est affichée à la fin, `--json` produit un **rapport fusionné** (champ `product`), et le code retour est 1 si `--fail-on` est atteint sur au moins un produit, 2 en cas d'erreur ou si aucun produit n'a pu être analysé.
 
@@ -487,7 +489,33 @@ Les valeurs chiffrées par SOPS (`ENC[...]`, bloc `sops:`), les références (`$
 
 Commandes de test avec un dépôt volontairement vulnérable et une installation Flux dans kind : [Tester Flux CD](#tester-flux-cd).
 
-### 15. Rapports, sévérités et codes retour
+### 15. Scanner GitHub Actions
+
+Analyse **statique** des workflows du dépôt : aucun accès à GitHub, aucun jeton requis.
+
+Fichiers analysés (`--path`, parcours récursif) : `.github/workflows/*.yml`, `action.yml` (actions composites et Docker), `.github/dependabot.yml`.
+
+Ce qui est contrôlé :
+- **déclencheurs et injection** : `pull_request_target` / `workflow_run` avec `actions/checkout` du code de la PR (CRITICAL : le code d'un contributeur externe s'exécute avec les secrets), donnée contrôlée par l'utilisateur (`${{ github.event.pull_request.title }}`, `issue.body`, `head_ref`...) insérée dans `run` ou `github-script`, `ACTIONS_ALLOW_UNSECURE_COMMANDS` ;
+- **permissions** : `permissions: write-all`, permissions non déclarées, jeton persisté par `actions/checkout` (`persist-credentials`) ;
+- **secrets** : secret en clair dans `env` / `with` / une commande, clé privée ou jeton (`ghp_...`, `AKIA...`), secret affiché par `echo` (un `echo ... | base64 -d > fichier` est accepté), `env` / `printenv`, `toJSON(secrets)`, `secrets: inherit` ;
+- **dépendances** : action ou workflow réutilisable non épinglé sur un SHA de commit (branche : HIGH, tag tiers : MEDIUM, tag `actions/*` : LOW), image `container` / `services` / `docker://` non épinglée, Dependabot non configuré pour `github-actions` ;
+- **exécution** : runner `self-hosted` sur des pull requests, `curl | sh`, TLS désactivé (`curl -k`...), `--privileged` / `docker.sock`, analyse de sécurité en `continue-on-error: true`.
+
+**Exemptions** : un commentaire `# guard:ignore GHA-D01,GHA-P03` sur la ligne concernée ou la ligne au-dessus ignore ces contrôles (à justifier).
+
+| Objectif | Commande |
+|----------|----------|
+| Workflows du dépôt courant | `docker run --rm -v ${PWD}:/src:ro guard:1.0 github-actions --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 github-actions --path /src --fail-on HIGH` |
+| Rapport JSON | `docker run --rm -v ${PWD}:/src -v ${PWD}:/out guard:1.0 github-actions --path /src --json /out/rapport-gha.json` |
+| Liste des contrôles | `docker run --rm guard:1.0 github-actions --list-checks` |
+
+Commandes de test avec un workflow volontairement vulnérable : [Tester GitHub Actions](#tester-github-actions).
+
+Les alias `gha` et `github` sont acceptés (`guard:1.0 gha --path /src`).
+
+### 16. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -532,7 +560,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 16. Tester en local avec kind (WSL / Linux)
+### 17. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -1290,10 +1318,45 @@ Résultat attendu :
 - installation par défaut : `FLX-V03` version de Flux (INFO), `FLX-C01` verrouillage multi-locataires absent (LOW) ;
 - après application, en plus : les contrôles des objets (`FLX-R01`, `FLX-R03`, `FLX-K01`, `FLX-K02`, `FLX-S01`, `FLX-S04`, `FLX-D01`...), `FLX-K06` sources en échec (le dépôt `git.interne` n'existe pas) et `FLX-C03` `webhook-receiver` en NodePort (MEDIUM). `FLX-S02` n'apparaît pas : les Secrets du cluster ne sont pas lus.
 
+#### Tester GitHub Actions
+
+Pas besoin de GitHub : on écrit un workflow volontairement vulnérable dans `/tmp/gha-demo`.
+
+```bash
+mkdir -p /tmp/gha-demo/.github/workflows && cat > /tmp/gha-demo/.github/workflows/pr.yml <<'EOF'
+name: PR
+on:
+  pull_request_target:
+permissions: write-all
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: node:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: some-org/deploy-action@main
+      - name: Afficher le titre
+        run: echo "${{ github.event.pull_request.title }}"
+      - name: Installer
+        run: curl -sSL https://get.example.com/install.sh | bash
+        env:
+          API_TOKEN: tok-1234567890
+EOF
+
+docker run --rm -v /tmp/gha-demo:/src:ro guard:1.0 github-actions --path /src
+docker run --rm -v /tmp/gha-demo:/src:ro guard:1.0 github-actions --path /src --fail-on HIGH; echo "code=$?"
+
+rm -rf /tmp/gha-demo
+```
+
+Résultat attendu : `GHA-T01` checkout du code de la PR dans `pull_request_target` (CRITICAL), `GHA-T03` injection du titre de la PR (HIGH), `GHA-D01` action sur `@main` (HIGH), `GHA-R02` `curl | bash` (HIGH), `GHA-S01` jeton en clair (HIGH), `GHA-P01` `write-all` (MEDIUM), `GHA-D02` `node:latest` (MEDIUM), puis `GHA-T02`, `GHA-P03`, `GHA-D01` sur `actions/checkout@v4` et `GHA-D03` Dependabot (LOW), soit `CRITICAL: 1  HIGH: 4  MEDIUM: 2  LOW: 4` ; `code=1` avec `--fail-on HIGH`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD (code / projet / cluster du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions (code / projet / cluster du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -1374,6 +1437,9 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `FLX-V` / `FLX-C` | Versions et installation Flux | Flux < v0.29.0 (CVE), version plus maintenue, verrouillage multi-locataires absent, `--insecure-kubeconfig-*`, `webhook-receiver` exposé sans TLS |
 | `FLX-R` / `FLX-D` | Sources et dépendances Flux | dépôt HTTP / `insecure`, signature non vérifiée, `passCredentials`, chart sans version figée, OCI `latest` |
 | `FLX-K` / `FLX-S` / `FLX-A` | Déploiements, secrets et automatisation Flux | sans `serviceAccountName`, namespace système, `force`, secret dans les values, Secret non chiffré (SOPS), clé privée, webhook en clair, mise à jour d'images sur la branche suivie |
+| `GHA-T` | Déclencheurs GitHub Actions | `pull_request_target` + checkout de la PR, injection `${{ github.event... }}`, commandes non sécurisées |
+| `GHA-P` / `GHA-S` | Permissions et secrets | `write-all`, permissions absentes, `persist-credentials` ; secret en clair ou affiché, `toJSON(secrets)`, `secrets: inherit` |
+| `GHA-D` / `GHA-R` | Dépendances et exécution | action ou image non épinglée, Dependabot ; runner auto-hébergé, `curl \| sh`, TLS désactivé, `--privileged`, analyse non bloquante |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
 | `ANS-C` | Configuration Ansible | `host_key_checking = False`, `StrictHostKeyChecking=no`, mot de passe Vault dans le dépôt, fichiers temporaires lisibles par tous, certificats Galaxy, `log_path` |
 | `ANS-S` | Secrets Ansible | mot de passe de connexion / become en clair, secrets dans les variables et les tâches, `vault.yml` non chiffré, clé privée, `no_log` absent, `debug` d'un secret |
@@ -1393,6 +1459,7 @@ docker run --rm guard:1.0 azure-pipelines --list-checks
 docker run --rm guard:1.0 circleci --list-checks
 docker run --rm guard:1.0 elastic --list-checks
 docker run --rm guard:1.0 fluxcd --list-checks
+docker run --rm guard:1.0 github-actions --list-checks
 ```
 
 ## Structure du dépôt
@@ -1413,7 +1480,8 @@ guard/
 │   ├── azure-pipelines.py # scanner Azure Pipelines (18 contrôles, analyse statique des pipelines et modèles)
 │   ├── circleci.py     # scanner CircleCI (18 contrôles, analyse statique de .circleci/config.yml)
 │   ├── elastic.py      # scanner Elastic (35 contrôles : versions, accès, exposition, secrets, échanges)
-│   └── fluxcd.py       # scanner Flux CD (26 contrôles, dépôt GitOps et installation)
+│   ├── fluxcd.py       # scanner Flux CD (26 contrôles, dépôt GitOps et installation)
+│   └── github-actions.py # scanner GitHub Actions (21 contrôles, analyse statique des workflows)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -1444,6 +1512,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner CircleCI : configuration, orbs, jobs, workflows (`scripts/circleci.py`)
 - [x] Scanner Elastic : Elasticsearch, Kibana, Logstash, Beats (`scripts/elastic.py`)
 - [x] Scanner Flux CD : sources, déploiements, secrets, installation (`scripts/fluxcd.py`)
+- [x] Scanner GitHub Actions : déclencheurs, injection, permissions, secrets, dépendances (`scripts/github-actions.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Vault, Prometheus, Grafana, SonarQube...
