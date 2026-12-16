@@ -15,6 +15,7 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
     - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Grafana](#tester-grafana) · [Harness](#tester-harness) · [Jenkins](#tester-jenkins) · [Loki](#tester-loki) · [Prometheus](#tester-prometheus) · [Spinnaker](#tester-spinnaker) · [Travis CI](#tester-travis-ci) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
+- [Édition sous licence (production)](#édition-sous-licence-production)
 - [Remarques](#remarques)
 - [Feuille de route](#feuille-de-route)
 
@@ -831,6 +832,7 @@ Le conteneur tourne en UID 10001 : pour écrire le rapport dans un dossier mont�
 | `0` | Analyse terminée, seuil `--fail-on` non atteint (ou option absente) |
 | `1` | Au moins un problème de sévérité ≥ `--fail-on` |
 | `2` | Erreur : produit inconnu, Docker/cluster injoignable, rapport non écrit, aucun produit analysable |
+| `3` | Licence absente, invalide, expirée ou hors périmètre ([édition sous licence](#édition-sous-licence-production) uniquement) |
 
 Exemple de job CI (bloquant à partir de HIGH) :
 
@@ -2368,7 +2370,8 @@ docker run --rm guard:1.0 travis-ci --list-checks
 ```
 guard/
 ├── Dockerfile          # image multi-étapes : python:3.12-slim + docker CLI + kubectl + helm + python-hcl2, utilisateur 10001
-├── entrypoint.py       # choix du/des produit(s), mode all, synthèse globale, JSON fusionné
+├── Dockerfile.prod     # édition de production : code compilé (Nuitka) sur distroless, licence embarquée (voir Édition sous licence)
+├── entrypoint.py       # choix du/des produit(s), mode all, synthèse globale, JSON fusionné, vérification de licence
 ├── scripts/
 │   ├── docker.py       # scanner Docker (91 contrôles)
 │   ├── kubernetes.py   # scanner Kubernetes (43 contrôles)
@@ -2391,11 +2394,245 @@ guard/
 │   ├── prometheus.py   # scanner Prometheus / Alertmanager (29 contrôles : versions, accès, droits, secrets, alertes)
 │   ├── spinnaker.py    # scanner Spinnaker (38 contrôles : installation, configuration, pipelines)
 │   └── travis-ci.py    # scanner Travis CI (18 contrôles, analyse statique de .travis.yml)
+├── tools/              # usage éditeur, hors image : sign_license.py (clés et licences), license_server.py (mode en ligne)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
 
 Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `ID -> sévérité, catégorie, titre, correction`, options `--path`, `--min-severity`, `--fail-on`, `--json`, `--list-checks`, `--no-color`), puis le déclarer dans `PRODUCTS` de [entrypoint.py](entrypoint.py).
+
+## Édition sous licence (production)
+
+Le [Dockerfile](Dockerfile) décrit plus haut est l'**édition de développement** : code Python en clair, aucune licence requise. Pour une distribution commerciale, [Dockerfile.prod](Dockerfile.prod) produit une **édition de production** verrouillée par licence, pensée pour des cibles **air-gapped** (aucun appel réseau).
+
+### Principe
+
+- **Code compilé.** `entrypoint.py` et les scanners sont compilés en un binaire natif avec [Nuitka](https://nuitka.net/), sur une base [distroless](https://github.com/GoogleContainerTools/distroless). L'image ne contient **ni interpréteur Python, ni fichier `.py`, ni shell** : le contrôle de licence ne peut pas être contourné (`--entrypoint python` ou `--entrypoint /bin/sh` échouent).
+- **Licence signée, vérifiée hors-ligne.** Au démarrage, guard vérifie un fichier `guard-license.json` monté dans le conteneur : signature **Ed25519** (avec la clé publique de l'éditeur compilée en dur et non surchargeable), date d'expiration, puis **périmètre** — la licence peut être verrouillée à des clusters précis via l'UID du namespace `kube-system` (identifiant unique et stable du cluster). Aucun accès réseau n'est requis.
+- **Séparation des clés.** La clé **privée** de signature ne quitte jamais le poste de l'éditeur. Seule la clé **publique** est embarquée dans l'image.
+- **Deux modes.** Par défaut *offline* (air-gap, aucun réseau). Un mode *online* optionnel ajoute une activation réseau et un quota journalier pour les clients **connectés** (voir [Mode en ligne](#mode-en-ligne-optionnel-clients-connectés)).
+
+### Côté éditeur
+
+L'outil de signature [tools/sign_license.py](tools/sign_license.py) (dépendance : `cryptography`) n'est **jamais** livré au client.
+
+**1. Générer une paire de clés (une seule fois).** Conserver `editeur.key` hors-ligne (coffre / gestionnaire de secrets) ; sa fuite permettrait de forger des licences.
+
+```bash
+python tools/sign_license.py keygen --out-private editeur.key
+#   -> affiche la clé PUBLIQUE à embarquer dans l'image
+```
+
+**2. Construire l'image de production** avec cette clé publique (le build échoue si elle est absente ; la compilation Nuitka prend plusieurs minutes) :
+
+```bash
+docker build -f Dockerfile.prod \
+  --build-arg GUARD_LICENSE_PUBKEY="<clé publique base64>" \
+  -t guard:prod .
+```
+
+**3. Émettre une licence pour un client.** Récupérer au préalable l'UID du cluster du client (`kubectl get namespace kube-system -o jsonpath='{.metadata.uid}'`) pour la verrouiller, ou `*` pour une licence sans restriction de cluster :
+
+```bash
+python tools/sign_license.py issue --key editeur.key \
+  --customer "ACME Corp" --plan enterprise --days 365 \
+  --clusters <uid-kube-system-du-client> \
+  --out acme-license.json
+#   -> envoyer acme-license.json au client
+
+# vérifier avant envoi
+python tools/sign_license.py verify acme-license.json --pubkey "<clé publique base64>"
+```
+
+### Côté client
+
+Le client monte sa licence dans le conteneur ; tout le reste est identique à l'édition de développement :
+
+```powershell
+docker run --rm -v ./guard-license.json:/license.json:ro `
+  -v ${PWD}:/src:ro guard:prod kubernetes --path /src --skip-cluster
+```
+
+Au démarrage, un bandeau confirme la licence : `[licence] ACME Corp — plan enterprise — valable jusqu'au 2027-...`. Le chemin par défaut est `/license.json` (modifiable via la variable `GUARD_LICENSE`).
+
+### Comportement en cas de licence invalide
+
+| Situation | Message | Code retour |
+|-----------|---------|-------------|
+| Fichier absent | `Démarrage refusé : licence introuvable` | `3` |
+| Signature invalide (falsifiée ou autre éditeur) | `Démarrage refusé : signature de licence invalide` | `3` |
+| Licence expirée | `Démarrage refusé : licence expirée le ...` | `3` |
+| Cluster hors périmètre | `Démarrage refusé : ce cluster n'est pas couvert par la licence` | `3` |
+
+### Mode en ligne (optionnel, clients connectés)
+
+Pour des clients **connectés** (non air-gapped), guard peut exiger une activation réseau à chaque exécution, avec un quota journalier. Les clients air-gapped conservent une licence *offline* et ne sont pas concernés : une licence sans champ `mode` n'effectue **aucun** appel réseau.
+
+**Principe.** La licence porte `mode: online`, l'URL de votre serveur, un quota et une politique de repli. À chaque lancement, guard envoie `POST <server>/authorize`, reçoit un **jeton d'exécution signé** (Ed25519, valide 15 min, vérifié avec la clé publique déjà embarquée) et décompte un crédit. En mode `all`, seul le processus parent consomme un crédit (les relances par produit n'en reconsomment pas). Aucune dépendance n'est ajoutée à l'image (appel via `urllib` standard).
+
+**1. Émettre une licence en ligne** (côté éditeur) :
+
+```bash
+python tools/sign_license.py issue --key editeur.key \
+  --customer "ACME Corp" --days 365 \
+  --mode online --server https://licences.exemple.com --daily-quota 5 \
+  --on-unreachable offline \
+  --out acme-license.json
+```
+
+- `--daily-quota N` : exécutions autorisées par 24 h (comptées par client **et** par cluster).
+- `--on-unreachable offline|deny` : si le serveur est injoignable, `offline` autorise l'exécution (la licence hors-ligne reste vérifiée), `deny` la refuse.
+
+**2. Lancer le serveur de licence** sur votre infrastructure (il détient la clé privée ; [tools/license_server.py](tools/license_server.py)) :
+
+```bash
+python tools/license_server.py --key editeur.key --port 8080
+#   POST /authorize  -> vérifie la licence, applique le quota, renvoie un jeton signé
+#   GET  /health
+```
+
+Implémentation de référence (stdlib `http.server` + `sqlite3`) : à placer derrière un reverse proxy TLS en production, et éventuellement avec une base partagée à la place de SQLite. Le serveur et la clé privée ne sont **jamais** livrés au client.
+
+**3. Côté client** : identique au mode offline — le client monte sa licence `online`, guard contacte le serveur automatiquement. Quand l'exécution est autorisée, guard affiche en plus :
+
+```
+[licence] exécution autorisée en ligne — 4 crédit(s) restant(s) aujourd'hui
+```
+
+**Refus propres au mode en ligne :**
+
+| Situation | Message | Code retour |
+|-----------|---------|-------------|
+| Quota journalier atteint | `activation refusée par le serveur : quota journalier atteint (N/N)` | `3` |
+| Serveur injoignable, `on_unreachable: deny` | `serveur de licence injoignable ... démarrage refusé` | `3` |
+| Serveur injoignable, `on_unreachable: offline` | `serveur injoignable ... — repli hors-ligne autorisé` puis le scan démarre | `0` |
+
+**4. Tester le mode en ligne** (serveur + client `guard:prod`, dans WSL/Linux ; réutilise `lic/test.key`, `lic/test.pub` et la fixture `lic/proj` de la section précédente) :
+
+```bash
+# serveur de licence (clé privée) en arrière-plan sur le port 8080
+docker run -d --name guard-licsrv --network host -v "${PWD}:/w:ro" python:3.12-slim \
+  bash -c 'pip install -q cryptography && cd /w/tools && python license_server.py --key /w/lic/test.key --db /tmp/q.db --port 8080'
+sleep 3
+
+# licence en ligne, quota 2, signée avec la même clé privée
+docker run --rm -v "${PWD}/tools:/tools:ro" -v "${PWD}/lic:/out" python:3.12-slim \
+  bash -c 'pip install -q cryptography && python /tools/sign_license.py issue --key /out/test.key \
+    --customer ACME --mode online --server http://127.0.0.1:8080 --daily-quota 2 --out /out/online.json'
+
+# 3 exécutions : crédits 1 puis 0, la 3e refusée (quota atteint).
+# Le scan s'exécute à chaque fois ; on filtre ici pour n'afficher que les lignes
+# de licence/crédit (retirer « | grep ... » pour voir aussi les findings DKR-...).
+# ${PIPESTATUS[0]} = code de guard (et non celui de grep, qui serait toujours 0).
+for i in 1 2 3; do
+  echo "--- run $i ---"
+  docker run --rm --network host -v "${PWD}/lic/online.json:/license.json:ro" -v "${PWD}/lic/proj:/src:ro" \
+    guard:prod docker --skip-runtime --path /src 2>&1 | grep -iE "licence"
+  echo "code=${PIPESTATUS[0]}"
+done
+
+docker rm -f guard-licsrv
+```
+
+Résultat attendu : run 1 → `1 crédit(s) restant(s)` ; run 2 → `0 crédit(s) restant(s)` ; run 3 → `quota journalier atteint (2/2)`, `code=3`.
+
+> `--network host` permet au conteneur guard de joindre le serveur sur `127.0.0.1` (WSL/Linux). Sur Docker Desktop, utiliser plutôt l'adresse `host.docker.internal` dans le `--server` de la licence.
+
+### Tester l'édition de production
+
+Toutes les commandes se lancent **dans WSL (Ubuntu) ou sous Linux**, à la racine du dépôt. Les clés et licences de test restent dans un dossier `lic/` jetable (à ne jamais committer — l'ajouter à `.gitignore`).
+
+**a) Générer une paire de clés, construire l'image, émettre une licence**
+
+```bash
+mkdir -p lic
+
+# clé privée -> lic/test.key ; clé publique -> lic/test.pub
+docker run --rm -v "${PWD}/tools/sign_license.py:/sign.py:ro" -v "${PWD}/lic:/out" \
+  python:3.12-slim bash -c 'pip install -q cryptography; \
+    python /sign.py keygen --out-private /out/test.key | grep -oE "[A-Za-z0-9+/]{42,}={0,2}" > /out/test.pub'
+
+# image de production (la clé publique est compilée en dur ; compilation Nuitka : plusieurs minutes)
+docker build -f Dockerfile.prod --build-arg GUARD_LICENSE_PUBKEY="$(cat lic/test.pub)" -t guard:prod .
+
+# licence valide d'un an
+docker run --rm -v "${PWD}/tools/sign_license.py:/sign.py:ro" -v "${PWD}/lic:/out" \
+  python:3.12-slim bash -c 'pip install -q cryptography; \
+    python /sign.py issue --key /out/test.key --customer "ACME" --days 365 --out /out/guard-license.json'
+```
+
+**b) Préparer une fixture et une licence falsifiée**
+
+```bash
+mkdir -p lic/proj
+cat > lic/proj/pod.yaml <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata: {name: p}
+spec:
+  containers:
+  - name: c
+    image: nginx:latest
+    securityContext: {privileged: true, runAsUser: 0}
+EOF
+cp lic/guard-license.json lic/bad.json && sed -i 's/"enterprise"/"ultimate"/' lic/bad.json
+```
+
+**c) Les tests**
+
+```bash
+# A. licence valide -> bandeau licence puis scan
+docker run --rm -v "${PWD}/lic/guard-license.json:/license.json:ro" -v "${PWD}/lic/proj:/src:ro" \
+  guard:prod kubernetes --path /src --skip-cluster --min-severity HIGH
+
+# B. aucune licence -> refus
+docker run --rm -v "${PWD}/lic/proj:/src:ro" guard:prod kubernetes --path /src --skip-cluster; echo "code=$?"
+
+# C. licence falsifiée -> refus
+docker run --rm -v "${PWD}/lic/bad.json:/license.json:ro" -v "${PWD}/lic/proj:/src:ro" \
+  guard:prod kubernetes --path /src --skip-cluster; echo "code=$?"
+
+# D. ni interpréteur Python ni shell : contournement impossible
+docker run --rm --entrypoint python guard:prod /app/scripts/kubernetes.py --help; echo "code=$?"
+docker run --rm --entrypoint /bin/sh guard:prod -c 'echo bypass'; echo "code=$?"
+
+# E. tentative de neutralisation : la variable d'environnement ne doit rien changer
+#    (le bandeau [licence] s'affiche quand même)
+docker run --rm -e GUARD_LICENSE_PUBKEY= -v "${PWD}/lic/guard-license.json:/license.json:ro" \
+  -v "${PWD}/lic/proj:/src:ro" guard:prod kubernetes --path /src --skip-cluster
+```
+
+Résultat attendu :
+- **A** → `[licence] ACME — plan enterprise — valable jusqu'au ...` puis le rapport (`K8S-W01` privileged CRITICAL, `K8S-W04` root HIGH...) ;
+- **B** → `Démarrage refusé : licence introuvable`, `code=3` ;
+- **C** → `Démarrage refusé : signature de licence invalide`, `code=3` ;
+- **D** → `exec: "python": executable file not found` puis `stat /bin/sh: no such file`, `code=127` pour chacun ;
+- **E** → le bandeau licence s'affiche **quand même** : la clé compilée en dur ne peut pas être désactivée via l'environnement.
+
+**d) Autres cas utiles**
+
+```bash
+# licence expirée (date d'expiration dans le passé)
+docker run --rm -v "${PWD}/tools/sign_license.py:/sign.py:ro" -v "${PWD}/lic:/out" \
+  python:3.12-slim bash -c 'pip install -q cryptography; \
+    python /sign.py issue --key /out/test.key --customer "ACME" --days -1 --out /out/exp.json'
+docker run --rm -v "${PWD}/lic/exp.json:/license.json:ro" -v "${PWD}/lic/proj:/src:ro" \
+  guard:prod kubernetes --path /src --skip-cluster; echo "code=$?"   # -> licence expirée, code=3
+
+# licence verrouillée à un cluster : récupérer l'UID puis émettre pour ce seul cluster
+#   kubectl get namespace kube-system -o jsonpath='{.metadata.uid}'
+#   python tools/sign_license.py issue --key editeur.key --clusters <uid> --out ...
+```
+
+**e) Nettoyer**
+
+```bash
+rm -rf lic
+```
+
+### Limite connue
+
+Une cible air-gapped peut **reculer l'horloge** de sa machine pour prolonger une licence expirée, et le conteneur étant éphémère, cela ne peut pas être totalement empêché. La protection repose donc aussi sur la **valeur récurrente** (mises à jour des CVE et des scanners, qu'une licence périmée ne reçoit pas) et sur les **conditions contractuelles** de la licence. Le fichier signé est une bonne clôture, pas un coffre-fort.
 
 ## Remarques
 
