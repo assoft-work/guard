@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions) · [Scanner GitLab CI](#16-scanner-gitlab-ci) · [Scanner Grafana](#17-scanner-grafana) · [Scanner Harness](#18-scanner-harness) · [Scanner Jenkins](#19-scanner-jenkins) · [Scanner Loki](#20-scanner-loki)
-  - [Rapports, sévérités et codes retour](#21-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#22-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Grafana](#tester-grafana) · [Harness](#tester-harness) · [Jenkins](#tester-jenkins) · [Loki](#tester-loki) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions) · [Scanner GitLab CI](#16-scanner-gitlab-ci) · [Scanner Grafana](#17-scanner-grafana) · [Scanner Harness](#18-scanner-harness) · [Scanner Jenkins](#19-scanner-jenkins) · [Scanner Loki](#20-scanner-loki) · [Scanner Prometheus](#21-scanner-prometheus)
+  - [Rapports, sévérités et codes retour](#22-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#23-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Grafana](#tester-grafana) · [Harness](#tester-harness) · [Jenkins](#tester-jenkins) · [Loki](#tester-loki) · [Prometheus](#tester-prometheus) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -69,6 +69,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Harness | [scripts/harness.py](scripts/harness.py) | 34 contrôles : pipelines et templates (injection, approbation, étapes privilégiées, scans ignorés), secrets, connecteurs, déclencheurs, dépendances non épinglées, delegate (version, droits, jeton, socket Docker) ; fichiers YAML et cluster. Voir [Scanner Harness](#18-scanner-harness). |
 | Jenkins | [scripts/jenkins.py](scripts/jenkins.py) | 32 contrôles (analyse statique) : Jenkinsfile et bibliothèques partagées (secret interpolé par Groovy, injection du titre de PR ou d'un paramètre, build sur le contrôleur, `docker.sock`, `curl \| sh`), configuration JCasC et values Helm (sécurité désactivée, droits anonymes, inscription libre, exécuteurs sur le contrôleur, Job DSL sans bac à sable), plugins sans version, version de Jenkins (CVE-2024-23897, CVE-2024-43044). Voir [Scanner Jenkins](#19-scanner-jenkins). |
 | Loki | [scripts/loki.py](scripts/loki.py) | 21 contrôles du stockage des logs : version, accès sans authentification, exposition, droits sur les Secrets, identifiants en clair, conservation (volume temporaire, rétention) ; `values` Helm, Flux, Argo CD, manifests et cluster. Voir [Scanner Loki](#20-scanner-loki). |
+| Prometheus | [scripts/prometheus.py](scripts/prometheus.py) | 29 contrôles de la supervision (Prometheus, Alertmanager, exporters) : CVE, accès sans authentification, API d'administration, exposition, droits sur les Secrets, identifiants en clair, alertes sans destinataire ; `values` Helm, Flux, Argo CD, opérateur, manifests et cluster. Voir [Scanner Prometheus](#21-scanner-prometheus). |
 
 ## Lancer avec Docker
 
@@ -96,6 +97,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 harness [options]` | Scanner Harness seul (pipelines et delegate), avec toutes ses options |
 | `guard:1.0 jenkins [options]` (alias `jnk`) | Scanner Jenkins seul (pipelines, configuration, version), avec toutes ses options |
 | `guard:1.0 loki [options]` | Scanner Loki (logs), avec toutes ses options |
+| `guard:1.0 prometheus [options]` (alias `prom`, `alertmanager`) | Scanner Prometheus et Alertmanager, avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -688,7 +690,38 @@ Ce qui est contrôlé :
 
 Commandes de test, avec une installation rapide dans kind : [Tester Loki](#tester-loki).
 
-### 21. Rapports, sévérités et codes retour
+### 21. Scanner Prometheus
+
+Audite **Prometheus** (métriques), **Alertmanager** (alertes) et les composants installés avec eux (opérateur, Pushgateway, kube-state-metrics, node-exporter). Deux sources, analysées séparément ou ensemble :
+- **Fichiers** (`--path`) : `values` des charts `kube-prometheus-stack` et `prometheus`, HelmRelease Flux, Application Argo CD, `prometheus.yml`, `alertmanager.yml`, ressources de l'opérateur (`Prometheus`, `Alertmanager`, `ServiceMonitor`...), manifests. Aucun cluster requis.
+- **Cluster** : installation en place, reconnue par ses images.
+
+Ce qui est contrôlé :
+- **versions** : CVE-2026-42154, CVE-2026-42151 et CVE-2022-46146 (Prometheus), GHSA-w5g2-x24w-p3fq et CVE-2023-40577 (Alertmanager), version qui ne reçoit plus de correctifs, image non épinglée ; la version est déduite de celle du chart si aucun tag n'est indiqué ;
+- **accès** : absence d'authentification et de NetworkPolicy, API d'administration, API lifecycle, réception de métriques ouverte ;
+- **exposition** : LoadBalancer, NodePort, Ingress ou HTTPRoute sans authentification (CRITICAL si l'API d'administration est ouverte), TLS absent ;
+- **droits** : lecture de tous les Secrets du cluster, `nodes/proxy`, conteneur root ou privilégié ;
+- **secrets** : identifiants en clair (scrape, remote_write, SMTP, Slack, PagerDuty), clé privée ;
+- **échanges** : TLS non vérifié, envoi en HTTP, e-mails sans TLS, fichiers de Prometheus lisibles par un ServiceMonitor ;
+- **continuité** : métriques ou silences sur un volume temporaire, alertes sans destinataire.
+
+Une authentification est reconnue si elle passe par un proxy en sidecar (oauth2-proxy, kube-rbac-proxy...), `--web.config.file`, `listenLocal: true` ou les annotations de l'Ingress (`auth-url`, `auth-type`, middlewares Traefik).
+
+**Droits nécessaires** (lecture seule) : `deployments`, `statefulsets`, `daemonsets`, `services`, `ingresses`, `networkpolicies`, `configmaps`, `clusterroles`, `clusterrolebindings`, et si elles existent `prometheuses`, `alertmanagers`, `servicemonitors`, `podmonitors`, `httproutes`. Les Secrets ne sont jamais lus ; si la configuration d'Alertmanager s'y trouve (cas de l'opérateur), `PRM-I02` (INFO) le signale. Les namespaces `openshift-*` sont ignorés, sauf avec `--include-system`.
+
+**Exemptions** : un commentaire `# guard:ignore PRM-A01,PRM-K01` vaut pour tout le fichier ; annotation `guard/ignore` sur un objet Kubernetes.
+
+| Objectif | Commande |
+|----------|----------|
+| Configuration versionnée (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 prometheus --path /src --skip-cluster` |
+| Prometheus du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 prometheus` |
+| Cluster précis + fichiers | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 prometheus --context mon-cluster --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 prometheus --path /src --skip-cluster --fail-on HIGH` |
+| Liste des contrôles | `docker run --rm guard:1.0 prometheus --list-checks` |
+
+Commandes de test, avec une installation rapide dans kind : [Tester Prometheus](#tester-prometheus).
+
+### 22. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -733,7 +766,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 22. Tester en local avec kind (WSL / Linux)
+### 23. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -1908,10 +1941,75 @@ $K delete namespace guard-loki
 
 Résultat attendu (2 HIGH, 4 MEDIUM, 1 LOW) : `LOK-R01` lecture de tous les Secrets, `LOK-K01` volume temporaire (HIGH), `LOK-V02`, `LOK-A01`, `LOK-A04`, `LOK-K02` (MEDIUM), `LOK-A03` (LOW).
 
+#### Tester Prometheus
+
+`values` volontairement vulnérables, sans cluster :
+
+```bash
+mkdir -p /tmp/prom-demo
+cat > /tmp/prom-demo/values.yaml <<'EOF'
+# Chart kube-prometheus-stack
+prometheus:
+  service: {type: NodePort}
+  prometheusSpec:
+    image: {tag: v2.52.0}
+    enableAdminAPI: true
+    enableRemoteWriteReceiver: true
+    serviceMonitorSelectorNilUsesHelmValues: false
+    remoteWrite:
+      - url: http://metriques.exemple.fr/api/v1/push
+        tlsConfig: {insecureSkipVerify: true}
+alertmanager:
+  ingress: {enabled: true, hosts: [alertes.exemple.fr]}
+  alertmanagerSpec:
+    image: {tag: v0.27.0}
+  config:
+    global: {smtp_require_tls: false, smtp_auth_password: P4ssMail2026}
+    route: {receiver: "null"}
+    receivers: [{name: "null"}]
+EOF
+
+docker run --rm -v /tmp/prom-demo:/src:ro guard:1.0 prometheus --path /src --skip-cluster
+docker run --rm -v /tmp/prom-demo:/src:ro guard:1.0 prometheus --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+```
+
+Résultat attendu (1 CRITICAL, 5 HIGH, 11 MEDIUM, 1 LOW) : `PRM-E01` Prometheus exposé avec son API d'administration (CRITICAL), `PRM-E02` Alertmanager exposé, `PRM-S01` mot de passe SMTP en clair, `PRM-V01` et `PRM-V03` versions vulnérables (HIGH), `PRM-K03` alertes sans destinataire ; dernière commande : `code=1`.
+
+Vraie installation dans kind, supprimée après le test (`helm` vient de l'image guard) :
+
+```bash
+# helm et kubectl de l'image guard, branchés sur le cluster kind
+H="docker run --rm -i --network kind $KUBE -e HOME=/tmp --entrypoint sh guard:1.0"
+
+# 1. Installer
+$H <<'EOF'
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm install prom prometheus-community/prometheus --version 25.21.0 -n guard-prom --create-namespace --wait --timeout 5m -f - <<'YAML'
+server:
+  service: {type: NodePort}
+  persistentVolume: {enabled: false}
+  extraFlags: [web.enable-lifecycle, web.enable-admin-api]
+alertmanager:
+  persistence: {enabled: false}
+prometheus-node-exporter: {enabled: false}
+prometheus-pushgateway: {enabled: false}
+YAML
+EOF
+
+# 2. Scanner
+docker run --rm --network kind $KUBE guard:1.0 prometheus
+
+# 3. Désinstaller
+$H -c 'helm uninstall prom -n guard-prom'
+$K delete namespace guard-prom
+```
+
+Résultat attendu : 1 CRITICAL, 5 HIGH, 5 MEDIUM, 3 LOW : `PRM-E01` (CRITICAL), `PRM-A03` API d'administration, `PRM-R01` lecture de tous les Secrets par kube-state-metrics et `PRM-R02` `nodes/proxy` (droits par défaut du chart), `PRM-V01` et `PRM-V03` versions vulnérables (HIGH).
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions + GitLab CI + Grafana + Harness + Jenkins + Loki (code / projet / cluster du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions + GitLab CI + Grafana + Harness + Jenkins + Loki + Prometheus (code / projet / cluster du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -2023,6 +2121,13 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `LOK-R` | Droits de Loki | lecture de tous les Secrets, conteneur root ou privilégié |
 | `LOK-S` | Secrets de Loki | identifiant en clair, clé privée, MinIO par défaut |
 | `LOK-K` | Conservation des logs | volume temporaire, rétention absente, stockage objet en HTTP, schéma de test |
+| `PRM-V` | Versions de Prometheus | CVE de Prometheus et d'Alertmanager, version plus maintenue, image non épinglée |
+| `PRM-A` | Accès à Prometheus | sans authentification, API d'administration, lifecycle, réception de métriques |
+| `PRM-E` | Exposition de Prometheus | Prometheus, Alertmanager, Pushgateway ou exporter hors du cluster, TLS absent |
+| `PRM-R` | Droits de Prometheus | lecture de tous les Secrets, `nodes/proxy`, conteneur root ou privilégié |
+| `PRM-S` | Secrets de Prometheus | identifiant en clair (scrape, remote_write, SMTP, Slack), clé privée |
+| `PRM-C` | Échanges de Prometheus | TLS non vérifié, HTTP, e-mail sans TLS, fichiers lus par un ServiceMonitor |
+| `PRM-K` | Continuité des alertes | volume temporaire, aucun destinataire pour les alertes |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
 | `ANS-C` | Configuration Ansible | `host_key_checking = False`, `StrictHostKeyChecking=no`, mot de passe Vault dans le dépôt, fichiers temporaires lisibles par tous, certificats Galaxy, `log_path` |
 | `ANS-S` | Secrets Ansible | mot de passe de connexion / become en clair, secrets dans les variables et les tâches, `vault.yml` non chiffré, clé privée, `no_log` absent, `debug` d'un secret |
@@ -2048,6 +2153,7 @@ docker run --rm guard:1.0 grafana --list-checks
 docker run --rm guard:1.0 harness --list-checks
 docker run --rm guard:1.0 jenkins --list-checks
 docker run --rm guard:1.0 loki --list-checks
+docker run --rm guard:1.0 prometheus --list-checks
 ```
 
 ## Structure du dépôt
@@ -2074,7 +2180,8 @@ guard/
 │   ├── grafana.py      # scanner Grafana (35 contrôles : versions, accès, durcissement, secrets, sources de données)
 │   ├── harness.py      # scanner Harness (34 contrôles : pipelines, connecteurs, déclencheurs, delegate)
 │   ├── jenkins.py      # scanner Jenkins (32 contrôles : pipelines, JCasC, plugins, version)
-│   └── loki.py         # scanner Loki (21 contrôles : accès, exposition, droits, secrets, conservation)
+│   ├── loki.py         # scanner Loki (21 contrôles : accès, exposition, droits, secrets, conservation)
+│   └── prometheus.py   # scanner Prometheus / Alertmanager (29 contrôles : versions, accès, droits, secrets, alertes)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -2111,6 +2218,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Harness : pipelines, connecteurs, déclencheurs, delegate (`scripts/harness.py`)
 - [x] Scanner Jenkins : pipelines, configuration JCasC, plugins, version (`scripts/jenkins.py`)
 - [x] Scanner Loki : accès, exposition, droits, secrets, conservation des logs (`scripts/loki.py`)
+- [x] Scanner Prometheus et Alertmanager : accès, API d'administration, exposition, secrets, alertes (`scripts/prometheus.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
-- [ ] Scanners suivants : Vault, Prometheus, SonarQube...
+- [ ] Scanners suivants : Vault, SonarQube...
