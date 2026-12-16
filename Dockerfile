@@ -4,7 +4,7 @@
 #   docker build --pull -t guard:1.0 .
 #
 # Utilisation : guard:1.0 <outil> [options]
-#   (outil : docker | kubernetes | openshift | helm | argocd | terraform | alloy | ansible | azure-pipelines | circleci | elastic | fluxcd | github-actions | gitlab-ci | grafana | all ; docker par défaut)
+#   (outil : docker | kubernetes | openshift | helm | argocd | terraform | alloy | ansible | azure-pipelines | circleci | elastic | fluxcd | github-actions | gitlab-ci | grafana | harness | all ; docker par défaut)
 #   docker run --rm --group-add 0 -v /var/run/docker.sock:/var/run/docker.sock guard:1.0 docker
 #   docker run --rm -v ${PWD}:/src:ro guard:1.0 kubernetes --path /src --skip-cluster
 # Voir le README pour toutes les commandes.
