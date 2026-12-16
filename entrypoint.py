@@ -12,7 +12,7 @@ Produits : docker, kubernetes (alias k8s), openshift (alias ocp), helm, argocd (
            terraform (alias tf), alloy (alias promtail), ansible,
            azure-pipelines (alias azure, azp, azure-devops), circleci (alias circle, cci),
            elastic (alias elk, elasticsearch, kibana, logstash), fluxcd (alias flux),
-           github-actions (alias gha, github).
+           github-actions (alias gha, github), gitlab-ci (alias gitlab, glc).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
@@ -27,7 +27,7 @@ Options communes (plusieurs produits / all) :
 
 Le démon Docker et le cluster Kubernetes sont audités automatiquement s'ils sont
 joignables ; sinon seuls les fichiers (--path) sont analysés pour ce produit.
-Terraform, Ansible, Azure Pipelines, CircleCI et GitHub Actions n'analysent que des fichiers : ils sont ignorés sans --path.
+Terraform, Ansible, Azure Pipelines, CircleCI, GitHub Actions et GitLab CI n'analysent que des fichiers : ils sont ignorés sans --path.
 """
 
 from __future__ import annotations
@@ -68,6 +68,8 @@ PRODUCTS = {
                "label": "Flux CD (sources, Kustomizations, HelmReleases, installation)"},
     "github-actions": {"script": "github-actions.py", "skip_live": None,
                        "label": "GitHub Actions (workflows, actions)"},
+    "gitlab-ci": {"script": "gitlab-ci.py", "skip_live": None,
+                  "label": "GitLab CI (pipelines, include, composants)"},
 }
 ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
            "ocp": "openshift", "okd": "openshift", "promtail": "alloy",
@@ -75,7 +77,8 @@ ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "te
            "circle": "circleci", "cci": "circleci",
            "elk": "elastic", "elasticsearch": "elastic", "kibana": "elastic", "logstash": "elastic",
            "flux": "fluxcd",
-           "gha": "github-actions", "github": "github-actions"}
+           "gha": "github-actions", "github": "github-actions",
+           "gitlab": "gitlab-ci", "glc": "gitlab-ci", "gitlabci": "gitlab-ci"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 

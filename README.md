@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions)
-  - [Rapports, sévérités et codes retour](#16-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#17-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions) · [Scanner GitLab CI](#16-scanner-gitlab-ci)
+  - [Rapports, sévérités et codes retour](#17-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#18-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -64,6 +64,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Elastic | [scripts/elastic.py](scripts/elastic.py) | 35 contrôles de la pile ELK (Elasticsearch, Kibana, Logstash, Beats) : versions, sécurité désactivée, exposition, identifiants en clair, TLS, droits, continuité ; fichiers de configuration, pipelines, `values` Helm, ECK, Flux, Argo CD, manifests et cluster. Voir [Scanner Elastic](#13-scanner-elastic). |
 | Flux CD | [scripts/fluxcd.py](scripts/fluxcd.py) | 26 contrôles : version et CVE connues, sources (HTTP, signature non vérifiée, passCredentials), déploiements (compte de service, namespace système, force, état), secrets (values, Secrets non chiffrés par SOPS, clés privées, webhooks), automatisation d'images, notifications, versions des charts, installation (multi-locataires, kubeconfig distants, récepteur exposé). Voir [Scanner Flux CD](#14-scanner-flux-cd). |
 | GitHub Actions | [scripts/github-actions.py](scripts/github-actions.py) | 21 contrôles (analyse statique des workflows) : `pull_request_target` avec checkout de la PR, injection `${{ github.event... }}` dans `run`, permissions du `GITHUB_TOKEN`, secrets en clair ou affichés, actions et images non épinglées, Dependabot, runners auto-hébergés, `curl \| sh`. Voir [Scanner GitHub Actions](#15-scanner-github-actions). |
+| GitLab CI | [scripts/gitlab-ci.py](scripts/gitlab-ci.py) | 19 contrôles (analyse statique des pipelines) : injection via `eval` du message de commit ou du titre de MR, entrées `$[[ inputs ]]`, déploiement en production non restreint, secrets en clair ou affichés, `CI_DEBUG_TRACE`, artefacts sensibles, `include` distants ou non épinglés, images non épinglées, Docker-in-Docker, `curl \| sh`, absence d'analyse de sécurité. Voir [Scanner GitLab CI](#16-scanner-gitlab-ci). |
 
 ## Lancer avec Docker
 
@@ -86,6 +87,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 elastic [options]` (alias `elk`, `elasticsearch`, `kibana`, `logstash`) | Scanner Elastic, avec toutes ses options |
 | `guard:1.0 fluxcd [options]` (alias `flux`) | Scanner Flux CD seul (dépôt GitOps et installation), avec toutes ses options |
 | `guard:1.0 github-actions [options]` (alias `gha`, `github`) | Scanner GitHub Actions seul (workflows du dépôt), avec toutes ses options |
+| `guard:1.0 gitlab-ci [options]` (alias `gitlab`, `glc`) | Scanner GitLab CI seul (pipelines du dépôt), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -97,7 +99,7 @@ Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
-- Terraform, Ansible, Azure Pipelines, CircleCI et GitHub Actions n'analysent que des fichiers : ils sont ignorés si aucun `--path` n'est fourni ;
+- Terraform, Ansible, Azure Pipelines, CircleCI, GitHub Actions et GitLab CI n'analysent que des fichiers : ils sont ignorés si aucun `--path` n'est fourni ;
 - `--files-only` force l'analyse des fichiers uniquement (CI) ;
 - une **synthèse globale** par produit est affichée à la fin, `--json` produit un **rapport fusionné** (champ `product`), et le code retour est 1 si `--fail-on` est atteint sur au moins un produit, 2 en cas d'erreur ou si aucun produit n'a pu être analysé.
 
@@ -515,7 +517,45 @@ Commandes de test avec un workflow volontairement vulnérable : [Tester GitHub A
 
 Les alias `gha` et `github` sont acceptés (`guard:1.0 gha --path /src`).
 
-### 16. Rapports, sévérités et codes retour
+### 16. Scanner GitLab CI
+
+Analyse **statique** des pipelines du dépôt : aucun accès à GitLab, aucun jeton requis.
+
+Fichiers analysés (`--path`, parcours récursif) : `.gitlab-ci.yml`, `*.gitlab-ci.yml`, fichiers YAML du dossier `.gitlab/`, fichiers inclus en local (`include: local`, motifs `*` compris) et composants CI/CD (`templates/*.yml` avec un en-tête `spec`). La balise GitLab `!reference` est prise en charge.
+
+Ce qui est contrôlé :
+- **déclencheurs et injection** : donnée contrôlée par l'utilisateur (`$CI_COMMIT_MESSAGE`, `$CI_MERGE_REQUEST_TITLE`, `$CI_COMMIT_REF_NAME`...) évaluée par `eval`, `sh -c`, `python -c` ; entrée `$[[ inputs.x ]]` libre (sans `options` ni `regex`) interpolée dans un script ; job d'environnement `production` sans `rules` limitant à la branche par défaut ou aux tags ;
+- **secrets** : secret en clair dans `variables` ou une commande (`--password=...`), clé privée ou jeton (`glpat-...`, `AKIA...`), secret affiché par `echo` (un `echo $X | docker login --password-stdin` est accepté), `env` / `printenv`, `CI_DEBUG_TRACE: "true"` (toutes les variables masquées écrites dans les journaux), artefact sensible (`.env`, `tfstate`, kubeconfig, clés) sans `artifacts:access` restreint, `CI_JOB_TOKEN` envoyé à une URL hors de l'instance GitLab ;
+- **dépendances** : `include: remote` sans `integrity` (HTTP : HIGH), `include: project` sans `ref` ou sur une branche, composant en `~latest` ou sur une branche, image `image` / `services` non épinglée (`latest`, sans tag ; tag flottant `dind`, `lts`... : LOW) ;
+- **exécution** : service `docker:dind` (runner privilégié), `DOCKER_TLS_CERTDIR` vide ou `tcp://docker:2375`, `curl | sh`, TLS désactivé (`curl -k`, `GIT_SSL_NO_VERIFY`...), `--privileged` / `/var/run/docker.sock`, job d'analyse de sécurité en `allow_failure: true` ;
+- **pipeline** : aucune analyse de sécurité (ni modèle GitLab `Jobs/SAST` / `Jobs/Secret-Detection` / `Jobs/Dependency-Scanning`, ni outil équivalent comme gitleaks, trivy, semgrep ou guard).
+
+Les jobs qui héritent de leurs règles (`extends`) ne sont pas signalés pour le déploiement non restreint : les règles héritées ne sont pas résolues.
+
+**Exemptions** : un commentaire `# guard:ignore GLC-D03,GLC-R01` sur la ligne concernée ou la ligne au-dessus ignore ces contrôles (à justifier).
+
+| Objectif | Commande |
+|----------|----------|
+| Pipeline du dépôt courant | `docker run --rm -v ${PWD}:/src:ro guard:1.0 gitlab-ci --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 gitlab-ci --path /src --fail-on HIGH` |
+| Rapport JSON | `docker run --rm -v ${PWD}:/src -v ${PWD}:/out guard:1.0 gitlab-ci --path /src --json /out/rapport-gitlab.json` |
+| Liste des contrôles | `docker run --rm guard:1.0 gitlab-ci --list-checks` |
+
+Dans GitLab, guard peut tourner comme un job de la pipeline elle-même :
+
+```yaml
+guard:
+  stage: test
+  image:
+    name: registry.example.com/guard:1.0   # image guard poussée dans votre registre
+    entrypoint: [""]                       # GitLab lance lui-même le script
+  script:
+    - python /app/entrypoint.py gitlab-ci --path "$CI_PROJECT_DIR" --fail-on HIGH
+```
+
+Commandes de test avec une pipeline volontairement vulnérable : [Tester GitLab CI](#tester-gitlab-ci).
+
+### 17. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -560,7 +600,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 17. Tester en local avec kind (WSL / Linux)
+### 18. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -1353,10 +1393,54 @@ rm -rf /tmp/gha-demo
 
 Résultat attendu : `GHA-T01` checkout du code de la PR dans `pull_request_target` (CRITICAL), `GHA-T03` injection du titre de la PR (HIGH), `GHA-D01` action sur `@main` (HIGH), `GHA-R02` `curl | bash` (HIGH), `GHA-S01` jeton en clair (HIGH), `GHA-P01` `write-all` (MEDIUM), `GHA-D02` `node:latest` (MEDIUM), puis `GHA-T02`, `GHA-P03`, `GHA-D01` sur `actions/checkout@v4` et `GHA-D03` Dependabot (LOW), soit `CRITICAL: 1  HIGH: 4  MEDIUM: 2  LOW: 4` ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester GitLab CI
+
+Pas besoin de GitLab : on écrit une pipeline volontairement vulnérable dans `/tmp/glc-demo`.
+
+```bash
+mkdir -p /tmp/glc-demo && cat > /tmp/glc-demo/.gitlab-ci.yml <<'EOF'
+include:
+  - remote: "https://raw.example.com/ci/common.yml"
+  - project: "acme/ci-templates"
+    ref: main
+    file: "/deploy.yml"
+
+variables:
+  CI_DEBUG_TRACE: "true"
+  DB_PASSWORD: "Sup3rS3cret!"
+
+image: node:latest
+
+build:
+  stage: build
+  services:
+    - docker:dind
+  script:
+    - eval "echo $CI_COMMIT_MESSAGE"
+    - curl -sSL https://get.example.com/install.sh | bash
+    - docker build -t app .
+  artifacts:
+    paths: [.env]
+
+deploy_prod:
+  stage: deploy
+  environment: production
+  script:
+    - ./deploy.sh
+EOF
+
+docker run --rm -v /tmp/glc-demo:/src:ro guard:1.0 gitlab-ci --path /src
+docker run --rm -v /tmp/glc-demo:/src:ro guard:1.0 glc --path /src --fail-on HIGH; echo "code=$?"
+
+rm -rf /tmp/glc-demo
+```
+
+Résultat attendu : `GLC-T01` `eval` du message de commit (HIGH), `GLC-S04` `CI_DEBUG_TRACE` (HIGH), `GLC-S01` mot de passe en clair (HIGH), `GLC-R02` `curl | bash` (HIGH), `GLC-T03` déploiement en production non restreint (MEDIUM), `GLC-S05` `.env` en artefact (MEDIUM), `GLC-D01` include distant sans intégrité, `GLC-D02` projet inclus sur `main`, `GLC-D03` `node:latest`, `GLC-R01` Docker-in-Docker (MEDIUM), puis `GLC-D03` `docker:dind` et `GLC-C01` aucune analyse de sécurité (LOW), soit `CRITICAL: 0  HIGH: 4  MEDIUM: 6  LOW: 2` ; `code=1` avec `--fail-on HIGH`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions (code / projet / cluster du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions + GitLab CI (code / projet / cluster du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -1440,6 +1524,9 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `GHA-T` | Déclencheurs GitHub Actions | `pull_request_target` + checkout de la PR, injection `${{ github.event... }}`, commandes non sécurisées |
 | `GHA-P` / `GHA-S` | Permissions et secrets | `write-all`, permissions absentes, `persist-credentials` ; secret en clair ou affiché, `toJSON(secrets)`, `secrets: inherit` |
 | `GHA-D` / `GHA-R` | Dépendances et exécution | action ou image non épinglée, Dependabot ; runner auto-hébergé, `curl \| sh`, TLS désactivé, `--privileged`, analyse non bloquante |
+| `GLC-T` | Déclencheurs GitLab CI | `eval` d'une donnée utilisateur, `$[[ inputs ]]` libre, déploiement en production non restreint |
+| `GLC-S` | Secrets GitLab CI | secret en clair ou affiché, clé privée, `CI_DEBUG_TRACE`, artefact sensible, `CI_JOB_TOKEN` envoyé hors de GitLab |
+| `GLC-D` / `GLC-R` / `GLC-C` | Dépendances, exécution, pipeline | `include` distant ou non épinglé, image non épinglée ; Docker-in-Docker, `curl \| sh`, TLS désactivé, `docker.sock`, analyse non bloquante ; aucune analyse de sécurité |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
 | `ANS-C` | Configuration Ansible | `host_key_checking = False`, `StrictHostKeyChecking=no`, mot de passe Vault dans le dépôt, fichiers temporaires lisibles par tous, certificats Galaxy, `log_path` |
 | `ANS-S` | Secrets Ansible | mot de passe de connexion / become en clair, secrets dans les variables et les tâches, `vault.yml` non chiffré, clé privée, `no_log` absent, `debug` d'un secret |
@@ -1460,6 +1547,7 @@ docker run --rm guard:1.0 circleci --list-checks
 docker run --rm guard:1.0 elastic --list-checks
 docker run --rm guard:1.0 fluxcd --list-checks
 docker run --rm guard:1.0 github-actions --list-checks
+docker run --rm guard:1.0 gitlab-ci --list-checks
 ```
 
 ## Structure du dépôt
@@ -1481,7 +1569,8 @@ guard/
 │   ├── circleci.py     # scanner CircleCI (18 contrôles, analyse statique de .circleci/config.yml)
 │   ├── elastic.py      # scanner Elastic (35 contrôles : versions, accès, exposition, secrets, échanges)
 │   ├── fluxcd.py       # scanner Flux CD (26 contrôles, dépôt GitOps et installation)
-│   └── github-actions.py # scanner GitHub Actions (21 contrôles, analyse statique des workflows)
+│   ├── github-actions.py # scanner GitHub Actions (21 contrôles, analyse statique des workflows)
+│   └── gitlab-ci.py    # scanner GitLab CI (19 contrôles, analyse statique des pipelines)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -1513,6 +1602,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Elastic : Elasticsearch, Kibana, Logstash, Beats (`scripts/elastic.py`)
 - [x] Scanner Flux CD : sources, déploiements, secrets, installation (`scripts/fluxcd.py`)
 - [x] Scanner GitHub Actions : déclencheurs, injection, permissions, secrets, dépendances (`scripts/github-actions.py`)
+- [x] Scanner GitLab CI : injection, secrets, include, images, runners (`scripts/gitlab-ci.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Vault, Prometheus, Grafana, SonarQube...
