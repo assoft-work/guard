@@ -14,7 +14,7 @@ Produits : docker, kubernetes (alias k8s), openshift (alias ocp), helm, argocd (
            elastic (alias elk, elasticsearch, kibana, logstash), fluxcd (alias flux),
            github-actions (alias gha, github), gitlab-ci (alias gitlab, glc),
            grafana, harness, jenkins (alias jnk, jenkinsfile), loki,
-           prometheus (alias prom, alertmanager).
+           prometheus (alias prom, alertmanager), spinnaker (alias spin).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
@@ -82,6 +82,8 @@ PRODUCTS = {
              "label": "Loki (stockage des logs)"},
     "prometheus": {"script": "prometheus.py", "skip_live": "--skip-cluster", "cluster": True,
                    "label": "Prometheus et Alertmanager (métriques, alertes)"},
+    "spinnaker": {"script": "spinnaker.py", "skip_live": "--skip-cluster", "cluster": True,
+                  "label": "Spinnaker (installation, configuration, pipelines)"},
 }
 ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
            "ocp": "openshift", "okd": "openshift", "promtail": "alloy",
@@ -92,7 +94,8 @@ ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "te
            "gha": "github-actions", "github": "github-actions",
            "gitlab": "gitlab-ci", "glc": "gitlab-ci", "gitlabci": "gitlab-ci",
            "jnk": "jenkins", "jenkinsfile": "jenkins",
-           "prom": "prometheus", "alertmanager": "prometheus"}
+           "prom": "prometheus", "alertmanager": "prometheus",
+           "spin": "spinnaker"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 

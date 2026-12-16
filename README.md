@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions) · [Scanner GitLab CI](#16-scanner-gitlab-ci) · [Scanner Grafana](#17-scanner-grafana) · [Scanner Harness](#18-scanner-harness) · [Scanner Jenkins](#19-scanner-jenkins) · [Scanner Loki](#20-scanner-loki) · [Scanner Prometheus](#21-scanner-prometheus)
-  - [Rapports, sévérités et codes retour](#22-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#23-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Grafana](#tester-grafana) · [Harness](#tester-harness) · [Jenkins](#tester-jenkins) · [Loki](#tester-loki) · [Prometheus](#tester-prometheus) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions) · [Scanner GitLab CI](#16-scanner-gitlab-ci) · [Scanner Grafana](#17-scanner-grafana) · [Scanner Harness](#18-scanner-harness) · [Scanner Jenkins](#19-scanner-jenkins) · [Scanner Loki](#20-scanner-loki) · [Scanner Prometheus](#21-scanner-prometheus) · [Scanner Spinnaker](#22-scanner-spinnaker)
+  - [Rapports, sévérités et codes retour](#23-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#24-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Grafana](#tester-grafana) · [Harness](#tester-harness) · [Jenkins](#tester-jenkins) · [Loki](#tester-loki) · [Prometheus](#tester-prometheus) · [Spinnaker](#tester-spinnaker) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -70,6 +70,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Jenkins | [scripts/jenkins.py](scripts/jenkins.py) | 32 contrôles (analyse statique) : Jenkinsfile et bibliothèques partagées (secret interpolé par Groovy, injection du titre de PR ou d'un paramètre, build sur le contrôleur, `docker.sock`, `curl \| sh`), configuration JCasC et values Helm (sécurité désactivée, droits anonymes, inscription libre, exécuteurs sur le contrôleur, Job DSL sans bac à sable), plugins sans version, version de Jenkins (CVE-2024-23897, CVE-2024-43044). Voir [Scanner Jenkins](#19-scanner-jenkins). |
 | Loki | [scripts/loki.py](scripts/loki.py) | 21 contrôles du stockage des logs : version, accès sans authentification, exposition, droits sur les Secrets, identifiants en clair, conservation (volume temporaire, rétention) ; `values` Helm, Flux, Argo CD, manifests et cluster. Voir [Scanner Loki](#20-scanner-loki). |
 | Prometheus | [scripts/prometheus.py](scripts/prometheus.py) | 29 contrôles de la supervision (Prometheus, Alertmanager, exporters) : CVE, accès sans authentification, API d'administration, exposition, droits sur les Secrets, identifiants en clair, alertes sans destinataire ; `values` Helm, Flux, Argo CD, opérateur, manifests et cluster. Voir [Scanner Prometheus](#21-scanner-prometheus). |
+| Spinnaker | [scripts/spinnaker.py](scripts/spinnaker.py) | 38 contrôles : version et avis de sécurité connus, authentification et Fiat, exposition, droits cluster, secrets, pipelines (injection, validation manuelle, webhooks), registres, Redis ; configuration Halyard / Kustomize / opérateur, pipelines JSON et cluster. Voir [Scanner Spinnaker](#22-scanner-spinnaker). |
 
 ## Lancer avec Docker
 
@@ -98,6 +99,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 jenkins [options]` (alias `jnk`) | Scanner Jenkins seul (pipelines, configuration, version), avec toutes ses options |
 | `guard:1.0 loki [options]` | Scanner Loki (logs), avec toutes ses options |
 | `guard:1.0 prometheus [options]` (alias `prom`, `alertmanager`) | Scanner Prometheus et Alertmanager, avec toutes ses options |
+| `guard:1.0 spinnaker [options]` (alias `spin`) | Scanner Spinnaker seul, avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -721,7 +723,38 @@ Une authentification est reconnue si elle passe par un proxy en sidecar (oauth2-
 
 Commandes de test, avec une installation rapide dans kind : [Tester Prometheus](#tester-prometheus).
 
-### 22. Rapports, sévérités et codes retour
+### 22. Scanner Spinnaker
+
+Deux sources, analysées séparément ou ensemble :
+- **Fichiers** (`--path`) : configuration Halyard (`.hal/config`), profils `*-local.yml` (gate, clouddriver, orca...), dépôt Kustomize (`spinnaker-kustomize`), `SpinnakerService` (opérateur), manifests, pipelines JSON / YAML et `dinghyfile`. Aucun cluster requis.
+- **Installation dans le cluster** (détectée via les images des Deployments) : versions, Services, Ingresses, ConfigMaps, ClusterRoleBindings.
+
+Ce qui est contrôlé :
+- **versions** : avis de sécurité officiels (CVE-2021-43832, CVE-2025-61916, CVE-2026-25534, CVE-2026-32604, CVE-2026-32613, CVE-2026-44795, CVE-2026-55175, GHSA-95wp-cx4q-h5gf...), version non maintenue, image non épinglée (`master-latest-unvalidated`) ;
+- **accès** : aucune authentification, Fiat désactivé, comptes cloud sans `permissions`, OAuth Google / GitHub sans `userInfoRequirements` ;
+- **exposition** : Gate / Deck en LoadBalancer ou NodePort, service interne (Clouddriver, Orca, Front50...) exposé, TLS absent, CORS ouvert ;
+- **droits** : compte de service `cluster-admin`, compte Kubernetes sans limite de namespaces ;
+- **secrets** : en clair dans la configuration ou les pipelines, clé privée ; les références `encrypted:`, `encryptedFile:` et `${VARIABLE}` sont acceptées ;
+- **pipelines** : expression `${parameters...}` / `${trigger...}` insérée dans un script, production sans Manual Judgment, webhook sans `payloadConstraints`, déclencheur Docker sans filtre de tag, webhook en HTTP ; les manifests inclus dans les étapes passent aussi les contrôles `K8S-*` ;
+- **configuration** : registre ou CI en HTTP, Redis sans mot de passe, protection SSRF désactivée, actuator exposé, Halyard (déprécié).
+
+Les Secrets ne sont jamais lus. Si la configuration de Gate vient d'un Secret, l'authentification ne peut pas être vérifiée : `SPN-I02` (INFO) le signale au lieu d'une fausse alerte.
+
+**Droits nécessaires** (lecture seule) : `deployments`, `services`, `ingresses`, `configmaps`, `clusterrolebindings`, `spinnakerservices` (groupe `spinnaker.io`, si l'opérateur est utilisé).
+
+**Exemptions** : un commentaire `# guard:ignore SPN-P02,SPN-A03` dans un fichier YAML, ou `guard:ignore SPN-P02` dans la description d'un pipeline JSON, vaut pour tout le fichier ; annotation `guard/ignore` sur un objet Kubernetes.
+
+| Objectif | Commande |
+|----------|----------|
+| Configuration et pipelines (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 spinnaker --path /src --skip-cluster` |
+| Installation Spinnaker du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 spinnaker` |
+| Cluster précis + fichiers | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 spinnaker --context mon-cluster --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 spinnaker --path /src --skip-cluster --fail-on HIGH` |
+| Liste des contrôles | `docker run --rm guard:1.0 spinnaker --list-checks` |
+
+Commandes de test : [Tester Spinnaker](#tester-spinnaker). L'alias `spin` est accepté.
+
+### 23. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -766,7 +799,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 23. Tester en local avec kind (WSL / Linux)
+### 24. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -2006,10 +2039,90 @@ $K delete namespace guard-prom
 
 Résultat attendu : 1 CRITICAL, 5 HIGH, 5 MEDIUM, 3 LOW : `PRM-E01` (CRITICAL), `PRM-A03` API d'administration, `PRM-R01` lecture de tous les Secrets par kube-state-metrics et `PRM-R02` `nodes/proxy` (droits par défaut du chart), `PRM-V01` et `PRM-V03` versions vulnérables (HIGH).
 
+#### Tester Spinnaker
+
+Configuration Halyard et pipeline volontairement vulnérables, sans cluster :
+
+```bash
+mkdir -p /tmp/spin-demo/.hal /tmp/spin-demo/pipelines
+cat > /tmp/spin-demo/.hal/config <<'EOF'
+currentDeployment: default
+deploymentConfigurations:
+- name: default
+  version: 1.26.6
+  providers:
+    kubernetes:
+      enabled: true
+      accounts:
+      - name: prod-k8s
+        namespaces: []
+        permissions: {}
+    dockerRegistry:
+      enabled: true
+      accounts:
+      - name: interne
+        address: http://registry.interne:5000
+        username: bot
+        password: R3gistryPwd99
+  security:
+    apiSecurity:
+      overrideBaseUrl: http://spinnaker-api.example.com
+    authn:
+      oauth2: {enabled: false}
+    authz: {enabled: false}
+EOF
+cat > /tmp/spin-demo/pipelines/prod.json <<'EOF'
+{
+  "application": "shop",
+  "name": "Deploy prod",
+  "triggers": [{"type": "webhook", "enabled": true, "source": "shop"}],
+  "stages": [
+    {"refId": "1", "requisiteStageRefIds": [], "type": "runJobManifest", "name": "Migration", "account": "dev",
+     "manifest": {"apiVersion": "batch/v1", "kind": "Job", "metadata": {"name": "migrate", "namespace": "shop"},
+       "spec": {"template": {"spec": {"containers": [{"name": "migrate", "image": "alpine:latest",
+         "command": ["sh", "-c"], "args": ["./migrate.sh ${trigger['payload']['version']}"],
+         "env": [{"name": "DB_PASSWORD", "value": "Sup3rS3cret"}]}]}}}}},
+    {"refId": "2", "requisiteStageRefIds": ["1"], "type": "deployManifest", "name": "Deploy", "account": "prod-k8s",
+     "manifests": [{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "shop", "namespace": "shop"},
+       "spec": {"template": {"spec": {"containers": [{"name": "shop", "image": "shop:latest",
+         "securityContext": {"privileged": true}}]}}}}]}
+  ]
+}
+EOF
+
+docker run --rm -v /tmp/spin-demo:/src:ro guard:1.0 spinnaker --path /src --skip-cluster
+docker run --rm -v /tmp/spin-demo:/src:ro guard:1.0 spinnaker --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+```
+
+Résultat attendu :
+- versions : `SPN-V01` à `SPN-V03` (CRITICAL) et les autres avis connus pour la 1.26.6 ;
+- accès : `SPN-A01` aucune authentification, `SPN-A02` Fiat désactivé (HIGH), `SPN-A03` compte ouvert à tous (MEDIUM) ;
+- secrets : `SPN-S01` mot de passe du registre, `SPN-S03` mot de passe dans le pipeline (HIGH) ;
+- pipeline : `SPN-P01` injection par le contenu du webhook (HIGH), `SPN-P02` production sans validation manuelle, `SPN-P03` webhook sans contrainte (MEDIUM), `K8S-W01` conteneur privilégié (CRITICAL) ;
+- dernière commande : `code=1`.
+
+Audit côté cluster, avec des objets minimaux (les pods ne démarrent pas, guard ne lit que la configuration) :
+
+```bash
+$K create namespace spinnaker
+$K -n spinnaker create configmap spinnaker --from-literal=spinnaker.yml='services: {fiat: {enabled: false}}'
+$K -n spinnaker create deployment gate --image=us-docker.pkg.dev/spinnaker-community/docker/gate:2026.3.0 --replicas=0
+$K -n spinnaker create deployment clouddriver --image=us-docker.pkg.dev/spinnaker-community/docker/clouddriver:2026.3.0 --replicas=0
+$K -n spinnaker create service nodeport gate --tcp=8084:8084
+$K create clusterrolebinding spinnaker-demo --clusterrole=cluster-admin --serviceaccount=spinnaker:default
+
+docker run --rm --network kind $KUBE guard:1.0 spinnaker
+
+$K delete clusterrolebinding spinnaker-demo
+$K delete namespace spinnaker
+```
+
+Résultat attendu : `SPN-A01` (CRITICAL, car Gate est exposé), `SPN-A02`, `SPN-D01`, `SPN-E01` et `SPN-V06` (HIGH).
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions + GitLab CI + Grafana + Harness + Jenkins + Loki + Prometheus (code / projet / cluster du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions + GitLab CI + Grafana + Harness + Jenkins + Loki + Prometheus + Spinnaker (code / projet / cluster du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -2128,6 +2241,13 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `PRM-S` | Secrets de Prometheus | identifiant en clair (scrape, remote_write, SMTP, Slack), clé privée |
 | `PRM-C` | Échanges de Prometheus | TLS non vérifié, HTTP, e-mail sans TLS, fichiers lus par un ServiceMonitor |
 | `PRM-K` | Continuité des alertes | volume temporaire, aucun destinataire pour les alertes |
+| `SPN-V` | Versions Spinnaker | avis de sécurité connus (2021 à 2026), version non maintenue, image non épinglée |
+| `SPN-A` | Accès Spinnaker | aucune authentification, Fiat désactivé, compte sans permissions, OAuth sans restriction, basicform |
+| `SPN-E` | Exposition Spinnaker | Gate / Deck exposé, service interne exposé, TLS absent, CORS ouvert |
+| `SPN-D` | Droits Spinnaker | `cluster-admin`, compte Kubernetes sans limite de namespaces |
+| `SPN-S` | Secrets Spinnaker | secret en clair (configuration, pipeline), clé privée |
+| `SPN-P` | Pipelines Spinnaker | injection par expression, production sans validation, webhook sans contrainte ou en HTTP, déclencheur Docker sans filtre |
+| `SPN-C` | Configuration Spinnaker | registre ou CI en HTTP, Redis sans mot de passe, SSRF, actuator, Halyard |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
 | `ANS-C` | Configuration Ansible | `host_key_checking = False`, `StrictHostKeyChecking=no`, mot de passe Vault dans le dépôt, fichiers temporaires lisibles par tous, certificats Galaxy, `log_path` |
 | `ANS-S` | Secrets Ansible | mot de passe de connexion / become en clair, secrets dans les variables et les tâches, `vault.yml` non chiffré, clé privée, `no_log` absent, `debug` d'un secret |
@@ -2154,6 +2274,7 @@ docker run --rm guard:1.0 harness --list-checks
 docker run --rm guard:1.0 jenkins --list-checks
 docker run --rm guard:1.0 loki --list-checks
 docker run --rm guard:1.0 prometheus --list-checks
+docker run --rm guard:1.0 spinnaker --list-checks
 ```
 
 ## Structure du dépôt
@@ -2181,7 +2302,8 @@ guard/
 │   ├── harness.py      # scanner Harness (34 contrôles : pipelines, connecteurs, déclencheurs, delegate)
 │   ├── jenkins.py      # scanner Jenkins (32 contrôles : pipelines, JCasC, plugins, version)
 │   ├── loki.py         # scanner Loki (21 contrôles : accès, exposition, droits, secrets, conservation)
-│   └── prometheus.py   # scanner Prometheus / Alertmanager (29 contrôles : versions, accès, droits, secrets, alertes)
+│   ├── prometheus.py   # scanner Prometheus / Alertmanager (29 contrôles : versions, accès, droits, secrets, alertes)
+│   └── spinnaker.py    # scanner Spinnaker (38 contrôles : installation, configuration, pipelines)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -2219,6 +2341,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Jenkins : pipelines, configuration JCasC, plugins, version (`scripts/jenkins.py`)
 - [x] Scanner Loki : accès, exposition, droits, secrets, conservation des logs (`scripts/loki.py`)
 - [x] Scanner Prometheus et Alertmanager : accès, API d'administration, exposition, secrets, alertes (`scripts/prometheus.py`)
+- [x] Scanner Spinnaker : installation, configuration, pipelines (`scripts/spinnaker.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Vault, SonarQube...
