@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions) · [Scanner GitLab CI](#16-scanner-gitlab-ci) · [Scanner Grafana](#17-scanner-grafana) · [Scanner Harness](#18-scanner-harness)
-  - [Rapports, sévérités et codes retour](#19-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#20-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Grafana](#tester-grafana) · [Harness](#tester-harness) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions) · [Scanner GitLab CI](#16-scanner-gitlab-ci) · [Scanner Grafana](#17-scanner-grafana) · [Scanner Harness](#18-scanner-harness) · [Scanner Jenkins](#19-scanner-jenkins)
+  - [Rapports, sévérités et codes retour](#20-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#21-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Grafana](#tester-grafana) · [Harness](#tester-harness) · [Jenkins](#tester-jenkins) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -67,6 +67,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | GitLab CI | [scripts/gitlab-ci.py](scripts/gitlab-ci.py) | 19 contrôles (analyse statique des pipelines) : injection via `eval` du message de commit ou du titre de MR, entrées `$[[ inputs ]]`, déploiement en production non restreint, secrets en clair ou affichés, `CI_DEBUG_TRACE`, artefacts sensibles, `include` distants ou non épinglés, images non épinglées, Docker-in-Docker, `curl \| sh`, absence d'analyse de sécurité. Voir [Scanner GitLab CI](#16-scanner-gitlab-ci). |
 | Grafana | [scripts/grafana.py](scripts/grafana.py) | 35 contrôles : CVE, accès anonyme, mot de passe par défaut, SSO ouvert, exposition, durcissement, droits sur les Secrets, identifiants en clair, sources de données ; `values` Helm, Flux, Argo CD, `grafana.ini`, opérateur, manifests et cluster. Voir [Scanner Grafana](#17-scanner-grafana). |
 | Harness | [scripts/harness.py](scripts/harness.py) | 34 contrôles : pipelines et templates (injection, approbation, étapes privilégiées, scans ignorés), secrets, connecteurs, déclencheurs, dépendances non épinglées, delegate (version, droits, jeton, socket Docker) ; fichiers YAML et cluster. Voir [Scanner Harness](#18-scanner-harness). |
+| Jenkins | [scripts/jenkins.py](scripts/jenkins.py) | 32 contrôles (analyse statique) : Jenkinsfile et bibliothèques partagées (secret interpolé par Groovy, injection du titre de PR ou d'un paramètre, build sur le contrôleur, `docker.sock`, `curl \| sh`), configuration JCasC et values Helm (sécurité désactivée, droits anonymes, inscription libre, exécuteurs sur le contrôleur, Job DSL sans bac à sable), plugins sans version, version de Jenkins (CVE-2024-23897, CVE-2024-43044). Voir [Scanner Jenkins](#19-scanner-jenkins). |
 
 ## Lancer avec Docker
 
@@ -92,6 +93,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 gitlab-ci [options]` (alias `gitlab`, `glc`) | Scanner GitLab CI seul (pipelines du dépôt), avec toutes ses options |
 | `guard:1.0 grafana [options]` | Scanner Grafana, avec toutes ses options |
 | `guard:1.0 harness [options]` | Scanner Harness seul (pipelines et delegate), avec toutes ses options |
+| `guard:1.0 jenkins [options]` (alias `jnk`) | Scanner Jenkins seul (pipelines, configuration, version), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -103,7 +105,7 @@ Sans produit (`guard:1.0 --path /src`), c'est le scanner Docker qui est lancé.
 
 En mode plusieurs produits / `all` :
 - le démon Docker et le cluster Kubernetes sont audités **automatiquement s'ils sont joignables** (socket Docker monté, kubeconfig monté ou exécution dans un pod) ; sinon seuls les fichiers de `--path` sont analysés pour ce produit, et un produit sans rien à analyser est ignoré ;
-- Terraform, Ansible, Azure Pipelines, CircleCI, GitHub Actions et GitLab CI n'analysent que des fichiers : ils sont ignorés si aucun `--path` n'est fourni ;
+- Terraform, Ansible, Azure Pipelines, CircleCI, GitHub Actions, GitLab CI et Jenkins n'analysent que des fichiers : ils sont ignorés si aucun `--path` n'est fourni ;
 - `--files-only` force l'analyse des fichiers uniquement (CI) ;
 - une **synthèse globale** par produit est affichée à la fin, `--json` produit un **rapport fusionné** (champ `product`), et le code retour est 1 si `--fail-on` est atteint sur au moins un produit, 2 en cas d'erreur ou si aucun produit n'a pu être analysé.
 
@@ -623,7 +625,38 @@ Un environnement est considéré comme production d'après son fichier (`type: P
 
 Commandes de test : [Tester Harness](#tester-harness).
 
-### 19. Rapports, sévérités et codes retour
+### 19. Scanner Jenkins
+
+Analyse **statique** : aucun accès au serveur Jenkins, aucun identifiant requis. Les pipelines Groovy sont lues ligne par ligne (commentaires ignorés), la configuration est lue depuis Jenkins Configuration as Code.
+
+Fichiers analysés (`--path`, parcours récursif) :
+- **pipelines** : `Jenkinsfile*`, `*.jenkinsfile`, `*.groovy` (bibliothèques partagées `vars/`, `src/`) ;
+- **configuration** : YAML Jenkins Configuration as Code (clé `jenkins:`), values du chart Helm `jenkins` (`controller.adminPassword`, `controller.installPlugins`, `controller.JCasC.configScripts`...) ;
+- **plugins** : `plugins.txt` ;
+- **version** : image `jenkins/jenkins:<tag>` dans un `FROM` de Dockerfile ou un `image:` YAML (docker-compose, manifests, values Helm).
+
+Ce qui est contrôlé :
+- **pipelines** : secret de `withCredentials` / `credentials()` interpolé par Groovy dans `sh "...${TOKEN}..."` (le secret passe en clair dans la ligne de commande), `${env.CHANGE_TITLE}` / `CHANGE_BRANCH` / `CHANGE_AUTHOR` (PR) ou `BRANCH_NAME` dans une commande, `${params.X}` dans une commande, `evaluate` / `GroovyShell`, `Jenkins.instance` / `rawBuild` ;
+- **secrets** : mot de passe ou jeton en clair (bloc `environment`, `def password = "..."`, `withEnv`, JCasC, `controller.adminPassword`), clé privée, secret affiché par `echo`, `env` / `printenv`, fichier sensible dans `archiveArtifacts` ;
+- **agents** : `agent { label 'built-in' }` / `node('master')` (HIGH), `agent any` (LOW), `--privileged` / `docker.sock`, `curl | sh`, `curl -k`, analyse de sécurité suivie de `|| true` ;
+- **dépendances** : `@Library('lib@main')` sur une branche ou `library(retriever: ...)`, image d'agent non épinglée, `@Grab`, plugin sans version ;
+- **configuration (JCasC)** : `authorizationStrategy: unsecured` ou `loggedInUsersCanDoAnything` (CRITICAL), droits de `anonymous` / `authenticated` (Administer : CRITICAL), `allowsSignup: true`, `numExecutors > 0` sur le contrôleur, `remotingSecurity.enabled: false`, Job DSL sans `useScriptSecurity`, signatures dangereuses approuvées (`Runtime exec`, `Jenkins getInstance`...), `markupFormatter: rawHtml`, URL en HTTP ;
+- **versions** : CVE-2024-23897 (lecture de fichiers via la CLI, avant 2.442 / LTS 2.426.3) et CVE-2024-43044 (avant 2.471 / LTS 2.452.4 / 2.462.1), version ancienne (< 2.528), tag non figé (`lts`, `latest`).
+
+Les valeurs `${VAR}` de JCasC et les secrets chiffrés par Jenkins (`{AQAAAB...}`) ne sont pas signalés.
+
+**Exemptions** : un commentaire `// guard:ignore JNK-A01,JNK-D02` (ou `# guard:ignore ...` en YAML) sur la ligne concernée ou la ligne au-dessus ignore ces contrôles (à justifier).
+
+| Objectif | Commande |
+|----------|----------|
+| Dépôt courant (Jenkinsfile, JCasC, plugins) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 jenkins --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 jenkins --path /src --fail-on HIGH` |
+| Rapport JSON | `docker run --rm -v ${PWD}:/src -v ${PWD}:/out guard:1.0 jenkins --path /src --json /out/rapport-jenkins.json` |
+| Liste des contrôles | `docker run --rm guard:1.0 jenkins --list-checks` |
+
+Commandes de test avec un dépôt volontairement vulnérable : [Tester Jenkins](#tester-jenkins).
+
+### 20. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -668,7 +701,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 20. Tester en local avec kind (WSL / Linux)
+### 21. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -1728,10 +1761,57 @@ $K delete namespace harness-delegate-ng
 
 Résultat attendu : `HRN-S03`, `HRN-G01` et `HRN-G05` (HIGH), `HRN-V02` (MEDIUM), `HRN-G03` (LOW).
 
+#### Tester Jenkins
+
+Pas besoin de serveur Jenkins : on écrit un dépôt volontairement vulnérable dans `/tmp/jnk-demo`.
+
+```bash
+mkdir -p /tmp/jnk-demo && cd /tmp/jnk-demo
+cat > Jenkinsfile <<'EOF'
+@Library('acme-shared@main') _
+
+pipeline {
+  agent any
+  environment {
+    DEPLOY_TOKEN = 'tok_9f8e7d6c5b4a'
+  }
+  stages {
+    stage('Build') {
+      agent { docker { image 'maven:latest' } }
+      steps {
+        withCredentials([string(credentialsId: 'sonar', variable: 'SONAR_TOKEN')]) {
+          sh "mvn sonar:sonar -Dsonar.login=${SONAR_TOKEN}"
+        }
+        sh "echo Build de la PR ${env.CHANGE_TITLE}"
+        sh 'curl -sSL https://get.example.com/install.sh | bash'
+      }
+    }
+  }
+}
+EOF
+cat > jenkins.yaml <<'EOF'
+jenkins:
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: true
+  authorizationStrategy: unsecured
+EOF
+echo 'FROM jenkins/jenkins:2.426.1-lts-jdk17' > Dockerfile
+cd -
+
+docker run --rm -v /tmp/jnk-demo:/src:ro guard:1.0 jenkins --path /src
+docker run --rm -v /tmp/jnk-demo:/src:ro guard:1.0 jnk --path /src --fail-on HIGH; echo "code=$?"
+
+rm -rf /tmp/jnk-demo
+```
+
+Résultat attendu : `JNK-C01` `authorizationStrategy: unsecured` (CRITICAL), `JNK-V01` / `JNK-V02` Jenkins 2.426.1 vulnérable à CVE-2024-23897 et CVE-2024-43044 (CRITICAL), `JNK-P01` jeton Sonar interpolé par Groovy, `JNK-P02` titre de PR dans `sh`, `JNK-S01` jeton en clair, `JNK-A03` `curl | bash`, `JNK-C04` exécuteurs sur le contrôleur, `JNK-C06` inscription libre (HIGH), `JNK-D01` bibliothèque sur `main`, `JNK-D02` `maven:latest`, `JNK-V03` version ancienne (MEDIUM), `JNK-A01` `agent any` (LOW), soit `CRITICAL: 3  HIGH: 6  MEDIUM: 3  LOW: 1` ; `code=1` avec `--fail-on HIGH`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions + GitLab CI + Grafana + Harness (code / projet / cluster du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions + GitLab CI + Grafana + Harness + Jenkins (code / projet / cluster du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -1833,6 +1913,10 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `HRN-C` | Connecteurs Harness | HTTP, identifiants cloud statiques |
 | `HRN-T` | Déclencheurs Harness | webhook sans secret ou sans condition, lancement par commentaire |
 | `HRN-G` | Delegate Harness | `cluster-admin`, root, socket Docker, HTTP, mise à jour automatique |
+| `JNK-P` | Pipelines Jenkins | secret interpolé par Groovy dans `sh`, titre / branche de PR ou paramètre dans une commande, `evaluate`, `Jenkins.instance` |
+| `JNK-S` / `JNK-A` | Secrets et agents Jenkins | secret en clair, clé privée, secret affiché, fichier sensible archivé ; build sur le contrôleur, `docker.sock`, `curl \| sh`, TLS désactivé, analyse non bloquante |
+| `JNK-D` | Dépendances Jenkins | bibliothèque partagée sur une branche, image d'agent non épinglée, `@Grab`, plugin sans version |
+| `JNK-C` / `JNK-V` | Configuration et versions Jenkins | sécurité désactivée, droits anonymes, inscription libre, exécuteurs sur le contrôleur, Job DSL sans bac à sable, signatures dangereuses ; CVE-2024-23897, CVE-2024-43044, version ancienne |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
 | `ANS-C` | Configuration Ansible | `host_key_checking = False`, `StrictHostKeyChecking=no`, mot de passe Vault dans le dépôt, fichiers temporaires lisibles par tous, certificats Galaxy, `log_path` |
 | `ANS-S` | Secrets Ansible | mot de passe de connexion / become en clair, secrets dans les variables et les tâches, `vault.yml` non chiffré, clé privée, `no_log` absent, `debug` d'un secret |
@@ -1856,6 +1940,7 @@ docker run --rm guard:1.0 github-actions --list-checks
 docker run --rm guard:1.0 gitlab-ci --list-checks
 docker run --rm guard:1.0 grafana --list-checks
 docker run --rm guard:1.0 harness --list-checks
+docker run --rm guard:1.0 jenkins --list-checks
 ```
 
 ## Structure du dépôt
@@ -1880,7 +1965,8 @@ guard/
 │   ├── github-actions.py # scanner GitHub Actions (21 contrôles, analyse statique des workflows)
 │   ├── gitlab-ci.py    # scanner GitLab CI (19 contrôles, analyse statique des pipelines)
 │   ├── grafana.py      # scanner Grafana (35 contrôles : versions, accès, durcissement, secrets, sources de données)
-│   └── harness.py      # scanner Harness (34 contrôles : pipelines, connecteurs, déclencheurs, delegate)
+│   ├── harness.py      # scanner Harness (34 contrôles : pipelines, connecteurs, déclencheurs, delegate)
+│   └── jenkins.py      # scanner Jenkins (32 contrôles : pipelines, JCasC, plugins, version)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -1915,6 +2001,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner GitLab CI : injection, secrets, include, images, runners (`scripts/gitlab-ci.py`)
 - [x] Scanner Grafana : accès, exposition, durcissement, sources de données (`scripts/grafana.py`)
 - [x] Scanner Harness : pipelines, connecteurs, déclencheurs, delegate (`scripts/harness.py`)
+- [x] Scanner Jenkins : pipelines, configuration JCasC, plugins, version (`scripts/jenkins.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Vault, Prometheus, SonarQube...

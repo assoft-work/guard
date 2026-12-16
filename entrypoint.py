@@ -13,7 +13,7 @@ Produits : docker, kubernetes (alias k8s), openshift (alias ocp), helm, argocd (
            azure-pipelines (alias azure, azp, azure-devops), circleci (alias circle, cci),
            elastic (alias elk, elasticsearch, kibana, logstash), fluxcd (alias flux),
            github-actions (alias gha, github), gitlab-ci (alias gitlab, glc),
-           grafana, harness.
+           grafana, harness, jenkins (alias jnk, jenkinsfile).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
@@ -28,7 +28,7 @@ Options communes (plusieurs produits / all) :
 
 Le démon Docker et le cluster Kubernetes sont audités automatiquement s'ils sont
 joignables ; sinon seuls les fichiers (--path) sont analysés pour ce produit.
-Terraform, Ansible, Azure Pipelines, CircleCI, GitHub Actions et GitLab CI n'analysent que des fichiers : ils sont ignorés sans --path.
+Terraform, Ansible, Azure Pipelines, CircleCI, GitHub Actions, GitLab CI et Jenkins n'analysent que des fichiers : ils sont ignorés sans --path.
 """
 
 from __future__ import annotations
@@ -75,6 +75,8 @@ PRODUCTS = {
                 "label": "Grafana (tableaux de bord, sources de données)"},
     "harness": {"script": "harness.py", "skip_live": "--skip-cluster", "cluster": True,
                 "label": "Harness (pipelines, connecteurs, déclencheurs, delegate)"},
+    "jenkins": {"script": "jenkins.py", "skip_live": None,
+                "label": "Jenkins (Jenkinsfile, configuration JCasC, plugins, version)"},
 }
 ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
            "ocp": "openshift", "okd": "openshift", "promtail": "alloy",
@@ -83,7 +85,8 @@ ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "te
            "elk": "elastic", "elasticsearch": "elastic", "kibana": "elastic", "logstash": "elastic",
            "flux": "fluxcd",
            "gha": "github-actions", "github": "github-actions",
-           "gitlab": "gitlab-ci", "glc": "gitlab-ci", "gitlabci": "gitlab-ci"}
+           "gitlab": "gitlab-ci", "glc": "gitlab-ci", "gitlabci": "gitlab-ci",
+           "jnk": "jenkins", "jenkinsfile": "jenkins"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
