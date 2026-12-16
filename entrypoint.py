@@ -12,7 +12,8 @@ Produits : docker, kubernetes (alias k8s), openshift (alias ocp), helm, argocd (
            terraform (alias tf), alloy (alias promtail), ansible,
            azure-pipelines (alias azure, azp, azure-devops), circleci (alias circle, cci),
            elastic (alias elk, elasticsearch, kibana, logstash), fluxcd (alias flux),
-           github-actions (alias gha, github), gitlab-ci (alias gitlab, glc).
+           github-actions (alias gha, github), gitlab-ci (alias gitlab, glc),
+           grafana.
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
@@ -70,6 +71,8 @@ PRODUCTS = {
                        "label": "GitHub Actions (workflows, actions)"},
     "gitlab-ci": {"script": "gitlab-ci.py", "skip_live": None,
                   "label": "GitLab CI (pipelines, include, composants)"},
+    "grafana": {"script": "grafana.py", "skip_live": "--skip-cluster", "cluster": True,
+                "label": "Grafana (tableaux de bord, sources de données)"},
 }
 ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
            "ocp": "openshift", "okd": "openshift", "promtail": "alloy",

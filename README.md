@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions) · [Scanner GitLab CI](#16-scanner-gitlab-ci)
-  - [Rapports, sévérités et codes retour](#17-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#18-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd) · [Scanner GitHub Actions](#15-scanner-github-actions) · [Scanner GitLab CI](#16-scanner-gitlab-ci) · [Scanner Grafana](#17-scanner-grafana)
+  - [Rapports, sévérités et codes retour](#18-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#19-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Grafana](#tester-grafana) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -65,6 +65,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Flux CD | [scripts/fluxcd.py](scripts/fluxcd.py) | 26 contrôles : version et CVE connues, sources (HTTP, signature non vérifiée, passCredentials), déploiements (compte de service, namespace système, force, état), secrets (values, Secrets non chiffrés par SOPS, clés privées, webhooks), automatisation d'images, notifications, versions des charts, installation (multi-locataires, kubeconfig distants, récepteur exposé). Voir [Scanner Flux CD](#14-scanner-flux-cd). |
 | GitHub Actions | [scripts/github-actions.py](scripts/github-actions.py) | 21 contrôles (analyse statique des workflows) : `pull_request_target` avec checkout de la PR, injection `${{ github.event... }}` dans `run`, permissions du `GITHUB_TOKEN`, secrets en clair ou affichés, actions et images non épinglées, Dependabot, runners auto-hébergés, `curl \| sh`. Voir [Scanner GitHub Actions](#15-scanner-github-actions). |
 | GitLab CI | [scripts/gitlab-ci.py](scripts/gitlab-ci.py) | 19 contrôles (analyse statique des pipelines) : injection via `eval` du message de commit ou du titre de MR, entrées `$[[ inputs ]]`, déploiement en production non restreint, secrets en clair ou affichés, `CI_DEBUG_TRACE`, artefacts sensibles, `include` distants ou non épinglés, images non épinglées, Docker-in-Docker, `curl \| sh`, absence d'analyse de sécurité. Voir [Scanner GitLab CI](#16-scanner-gitlab-ci). |
+| Grafana | [scripts/grafana.py](scripts/grafana.py) | 35 contrôles : CVE, accès anonyme, mot de passe par défaut, SSO ouvert, exposition, durcissement, droits sur les Secrets, identifiants en clair, sources de données ; `values` Helm, Flux, Argo CD, `grafana.ini`, opérateur, manifests et cluster. Voir [Scanner Grafana](#17-scanner-grafana). |
 
 ## Lancer avec Docker
 
@@ -88,6 +89,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 fluxcd [options]` (alias `flux`) | Scanner Flux CD seul (dépôt GitOps et installation), avec toutes ses options |
 | `guard:1.0 github-actions [options]` (alias `gha`, `github`) | Scanner GitHub Actions seul (workflows du dépôt), avec toutes ses options |
 | `guard:1.0 gitlab-ci [options]` (alias `gitlab`, `glc`) | Scanner GitLab CI seul (pipelines du dépôt), avec toutes ses options |
+| `guard:1.0 grafana [options]` | Scanner Grafana, avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -555,7 +557,38 @@ guard:
 
 Commandes de test avec une pipeline volontairement vulnérable : [Tester GitLab CI](#tester-gitlab-ci).
 
-### 17. Rapports, sévérités et codes retour
+### 17. Scanner Grafana
+
+Audite **Grafana** : accès, réglages de sécurité et sources de données. Deux sources, analysées séparément ou ensemble :
+- **Fichiers** (`--path`) : `values` du chart `grafana` (seul ou inclus dans un autre, comme `kube-prometheus-stack`), HelmRelease Flux, Application Argo CD, `grafana.ini`, sources de données provisionnées, ressources de l'opérateur Grafana, manifests. Aucun cluster requis.
+- **Cluster** : installation en place, reconnue par son image. Les réglages viennent de `grafana.ini` et des variables `GF_*` du conteneur, qui l'emportent.
+
+Ce qui est contrôlé :
+- **versions** : CVE-2021-43798, CVE-2023-3128, CVE-2025-4123, CVE-2026-27876, CVE-2026-33382, CVE-2026-8609 et CVE-2026-9703, version qui ne reçoit plus de correctifs, image non épinglée ; la version est déduite de celle du chart si aucun tag n'est indiqué ;
+- **accès** : accès anonyme, mot de passe administrateur par défaut (`admin`, `prom-operator`...), inscription libre, SSO ouvert à tout compte GitHub / Google / GitLab / Azure, auth proxy falsifiable ;
+- **exposition** : Grafana ouvert et joignable hors du cluster (CRITICAL), LoadBalancer ou NodePort, Ingress sans TLS ;
+- **durcissement** : iframe, HTML non filtré, plugins non signés ou sans version, cookie non sécurisé, instantanés publics ;
+- **droits** : lecture de tous les Secrets du cluster (sidecars du chart), conteneur root ou privilégié ;
+- **secrets** : identifiants en clair (SSO, SMTP, base, sources de données), clé privée, clé de chiffrement par défaut ;
+- **données et continuité** : sources sans TLS vérifié, en HTTP ou en accès direct, base sur un volume temporaire.
+
+Certaines CVE dépendent d'un réglage : `GRF-V02` (Azure AD) et `GRF-V05` (source Loki) passent en LOW si ce réglage n'est pas trouvé ; `GRF-V06` n'apparaît que si `sqlExpressions` est activé.
+
+**Droits nécessaires** (lecture seule) : `deployments`, `statefulsets`, `daemonsets`, `services`, `ingresses`, `configmaps`, `clusterroles`, `clusterrolebindings`, et `httproutes` si la ressource existe. Les Secrets ne sont jamais lus : un mot de passe faible stocké dans un Secret n'est donc pas détecté. Les namespaces `openshift-*` sont ignorés, sauf avec `--include-system`.
+
+**Exemptions** : un commentaire `# guard:ignore GRF-A01,GRF-K01` vaut pour tout le fichier ; annotation `guard/ignore` sur un objet Kubernetes.
+
+| Objectif | Commande |
+|----------|----------|
+| Configuration versionnée (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 grafana --path /src --skip-cluster` |
+| Grafana du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 grafana` |
+| Cluster précis + fichiers | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 grafana --context mon-cluster --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 grafana --path /src --skip-cluster --fail-on HIGH` |
+| Liste des contrôles | `docker run --rm guard:1.0 grafana --list-checks` |
+
+Commandes de test, avec une installation rapide dans kind : [Tester Grafana](#tester-grafana).
+
+### 18. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -600,7 +633,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 18. Tester en local avec kind (WSL / Linux)
+### 19. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -1437,10 +1470,81 @@ rm -rf /tmp/glc-demo
 
 Résultat attendu : `GLC-T01` `eval` du message de commit (HIGH), `GLC-S04` `CI_DEBUG_TRACE` (HIGH), `GLC-S01` mot de passe en clair (HIGH), `GLC-R02` `curl | bash` (HIGH), `GLC-T03` déploiement en production non restreint (MEDIUM), `GLC-S05` `.env` en artefact (MEDIUM), `GLC-D01` include distant sans intégrité, `GLC-D02` projet inclus sur `main`, `GLC-D03` `node:latest`, `GLC-R01` Docker-in-Docker (MEDIUM), puis `GLC-D03` `docker:dind` et `GLC-C01` aucune analyse de sécurité (LOW), soit `CRITICAL: 0  HIGH: 4  MEDIUM: 6  LOW: 2` ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester Grafana
+
+`values` volontairement vulnérables, sans cluster :
+
+```bash
+mkdir -p /tmp/grafana-demo
+cat > /tmp/grafana-demo/values.yaml <<'EOF'
+# Chart grafana
+image: {repository: grafana/grafana, tag: 11.6.1}
+adminPassword: admin
+service: {type: NodePort}
+plugins: [grafana-clock-panel]
+sidecar: {dashboards: {enabled: true}}
+grafana.ini:
+  auth.anonymous: {enabled: true, org_role: Viewer}
+  auth.github: {enabled: true, client_id: abc, client_secret: G1tHubS3cret2026}
+  security: {allow_embedding: true}
+  panels: {disable_sanitize_html: true}
+  users: {allow_sign_up: true, auto_assign_org_role: Editor}
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - {name: Loki, type: loki, url: "http://loki-gateway.logs.svc"}
+      - name: Metriques
+        type: prometheus
+        url: http://metriques.exemple.fr
+        basicAuth: true
+        secureJsonData: {basicAuthPassword: Pr0mLecture2026}
+        jsonData: {tlsSkipVerify: true}
+EOF
+
+docker run --rm -v /tmp/grafana-demo:/src:ro guard:1.0 grafana --path /src --skip-cluster
+docker run --rm -v /tmp/grafana-demo:/src:ro guard:1.0 grafana --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+```
+
+Résultat attendu (1 CRITICAL, 8 HIGH, 11 MEDIUM, 2 LOW) : `GRF-E01` Grafana ouvert et exposé (CRITICAL), `GRF-A01` accès anonyme, `GRF-A02` mot de passe `admin`, `GRF-A04` SSO ouvert à tout GitHub, `GRF-S01` identifiants en clair (HIGH) ; dernière commande : `code=1`.
+
+Vraie installation dans kind, supprimée après le test (`helm` vient de l'image guard) :
+
+```bash
+# helm et kubectl de l'image guard, branchés sur le cluster kind
+H="docker run --rm -i --network kind $KUBE -e HOME=/tmp --entrypoint sh guard:1.0"
+
+# 1. Installer
+$H <<'EOF'
+helm repo add grafana https://grafana.github.io/helm-charts
+helm install graf grafana/grafana --version 8.13.1 -n guard-grafana --create-namespace --wait --timeout 5m -f - <<'YAML'
+adminPassword: admin
+service: {type: NodePort}
+testFramework: {enabled: false}
+sidecar: {dashboards: {enabled: true}}
+grafana.ini:
+  auth.anonymous: {enabled: true}
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources: [{name: Loki, type: loki, url: "http://loki.logs.svc:3100"}]
+YAML
+EOF
+
+# 2. Scanner
+docker run --rm --network kind $KUBE guard:1.0 grafana
+
+# 3. Désinstaller
+$H -c 'helm uninstall graf -n guard-grafana'
+$K delete namespace guard-grafana
+```
+
+Résultat attendu : 1 CRITICAL, 5 HIGH, 4 MEDIUM, 1 LOW : `GRF-E01` Grafana ouvert et exposé (CRITICAL), `GRF-A01` accès anonyme, `GRF-R01` lecture de tous les Secrets (droit donné par le chart avec le sidecar), `GRF-V03`, `GRF-V04` et `GRF-V05` versions vulnérables (HIGH). Le mot de passe `admin`, stocké dans un Secret, n'est visible que dans les `values`.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions + GitLab CI (code / projet / cluster du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD + GitHub Actions + GitLab CI + Grafana (code / projet / cluster du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -1527,6 +1631,14 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `GLC-T` | Déclencheurs GitLab CI | `eval` d'une donnée utilisateur, `$[[ inputs ]]` libre, déploiement en production non restreint |
 | `GLC-S` | Secrets GitLab CI | secret en clair ou affiché, clé privée, `CI_DEBUG_TRACE`, artefact sensible, `CI_JOB_TOKEN` envoyé hors de GitLab |
 | `GLC-D` / `GLC-R` / `GLC-C` | Dépendances, exécution, pipeline | `include` distant ou non épinglé, image non épinglée ; Docker-in-Docker, `curl \| sh`, TLS désactivé, `docker.sock`, analyse non bloquante ; aucune analyse de sécurité |
+| `GRF-V` | Versions de Grafana | CVE, version plus maintenue, image non épinglée |
+| `GRF-A` | Accès à Grafana | anonyme, mot de passe par défaut, inscription libre, SSO ouvert, auth proxy |
+| `GRF-E` | Exposition de Grafana | Grafana ouvert et exposé, LoadBalancer ou NodePort, Ingress sans TLS |
+| `GRF-H` | Durcissement de Grafana | iframe, HTML non filtré, plugins, cookie, instantanés publics |
+| `GRF-R` | Droits de Grafana | lecture de tous les Secrets, conteneur root ou privilégié |
+| `GRF-S` | Secrets de Grafana | identifiant en clair, clé privée, clé de chiffrement par défaut |
+| `GRF-D` | Sources de données de Grafana | TLS non vérifié, accès direct, HTTP |
+| `GRF-K` | Continuité de Grafana | base sur un volume temporaire |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
 | `ANS-C` | Configuration Ansible | `host_key_checking = False`, `StrictHostKeyChecking=no`, mot de passe Vault dans le dépôt, fichiers temporaires lisibles par tous, certificats Galaxy, `log_path` |
 | `ANS-S` | Secrets Ansible | mot de passe de connexion / become en clair, secrets dans les variables et les tâches, `vault.yml` non chiffré, clé privée, `no_log` absent, `debug` d'un secret |
@@ -1548,6 +1660,7 @@ docker run --rm guard:1.0 elastic --list-checks
 docker run --rm guard:1.0 fluxcd --list-checks
 docker run --rm guard:1.0 github-actions --list-checks
 docker run --rm guard:1.0 gitlab-ci --list-checks
+docker run --rm guard:1.0 grafana --list-checks
 ```
 
 ## Structure du dépôt
@@ -1570,7 +1683,8 @@ guard/
 │   ├── elastic.py      # scanner Elastic (35 contrôles : versions, accès, exposition, secrets, échanges)
 │   ├── fluxcd.py       # scanner Flux CD (26 contrôles, dépôt GitOps et installation)
 │   ├── github-actions.py # scanner GitHub Actions (21 contrôles, analyse statique des workflows)
-│   └── gitlab-ci.py    # scanner GitLab CI (19 contrôles, analyse statique des pipelines)
+│   ├── gitlab-ci.py    # scanner GitLab CI (19 contrôles, analyse statique des pipelines)
+│   └── grafana.py      # scanner Grafana (35 contrôles : versions, accès, durcissement, secrets, sources de données)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -1603,6 +1717,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Flux CD : sources, déploiements, secrets, installation (`scripts/fluxcd.py`)
 - [x] Scanner GitHub Actions : déclencheurs, injection, permissions, secrets, dépendances (`scripts/github-actions.py`)
 - [x] Scanner GitLab CI : injection, secrets, include, images, runners (`scripts/gitlab-ci.py`)
+- [x] Scanner Grafana : accès, exposition, durcissement, sources de données (`scripts/grafana.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
-- [ ] Scanners suivants : Vault, Prometheus, Grafana, SonarQube...
+- [ ] Scanners suivants : Vault, Prometheus, SonarQube...
