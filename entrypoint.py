@@ -10,7 +10,7 @@ Usage :
 
 Produits : docker, kubernetes (alias k8s), openshift (alias ocp), helm, argocd (alias argo),
            terraform (alias tf), alloy (alias promtail), ansible,
-           azure-pipelines (alias azure, azp, azure-devops).
+           azure-pipelines (alias azure, azp, azure-devops), circleci (alias circle, cci).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
@@ -25,7 +25,7 @@ Options communes (plusieurs produits / all) :
 
 Le démon Docker et le cluster Kubernetes sont audités automatiquement s'ils sont
 joignables ; sinon seuls les fichiers (--path) sont analysés pour ce produit.
-Terraform, Ansible et Azure Pipelines n'analysent que des fichiers : ils sont ignorés sans --path.
+Terraform, Ansible, Azure Pipelines et CircleCI n'analysent que des fichiers : ils sont ignorés sans --path.
 """
 
 from __future__ import annotations
@@ -58,10 +58,13 @@ PRODUCTS = {
                 "label": "Ansible (playbooks, rôles, inventaires, ansible.cfg)"},
     "azure-pipelines": {"script": "azure-pipelines.py", "skip_live": None,
                         "label": "Azure Pipelines (azure-pipelines.yml, modèles, étapes, agents)"},
+    "circleci": {"script": "circleci.py", "skip_live": None,
+                 "label": "CircleCI (.circleci/config.yml, orbs, jobs, workflows)"},
 }
 ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
            "ocp": "openshift", "okd": "openshift", "promtail": "alloy",
-           "azure": "azure-pipelines", "azp": "azure-pipelines", "azure-devops": "azure-pipelines"}
+           "azure": "azure-pipelines", "azp": "azure-pipelines", "azure-devops": "azure-pipelines",
+           "circle": "circleci", "cci": "circleci"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
