@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic)
-  - [Rapports, sévérités et codes retour](#14-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#15-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy) · [Scanner Ansible](#10-scanner-ansible) · [Scanner Azure Pipelines](#11-scanner-azure-pipelines) · [Scanner CircleCI](#12-scanner-circleci) · [Scanner Elastic](#13-scanner-elastic) · [Scanner Flux CD](#14-scanner-flux-cd)
+  - [Rapports, sévérités et codes retour](#15-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#16-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -62,6 +62,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Azure Pipelines | [scripts/azure-pipelines.py](scripts/azure-pipelines.py) | 18 contrôles (analyse statique) : injection de script par macro ou paramètre, déploiement en production non restreint, secrets en clair ou affichés, fichiers sensibles publiés en artefact, `System.AccessToken` persisté ou envoyé hors d'Azure DevOps, modèles et images non épinglés, agents auto-hébergés sur les PR, `curl \| sh`, TLS désactivé, absence d'analyse de sécurité. Voir [Scanner Azure Pipelines](#11-scanner-azure-pipelines). |
 | CircleCI | [scripts/circleci.py](scripts/circleci.py) | 18 contrôles (analyse statique) : injection de commande par `<< >>` (branche, message de commit, paramètres), déploiement non restreint ni approuvé, secrets en clair ou affichés, fichiers sensibles en artefact, `add_ssh_keys` et contextes sans restriction, orbs et images non épinglés, runners auto-hébergés, `curl \| sh`, TLS désactivé, absence d'analyse de sécurité. Voir [Scanner CircleCI](#12-scanner-circleci). |
 | Elastic | [scripts/elastic.py](scripts/elastic.py) | 35 contrôles de la pile ELK (Elasticsearch, Kibana, Logstash, Beats) : versions, sécurité désactivée, exposition, identifiants en clair, TLS, droits, continuité ; fichiers de configuration, pipelines, `values` Helm, ECK, Flux, Argo CD, manifests et cluster. Voir [Scanner Elastic](#13-scanner-elastic). |
+| Flux CD | [scripts/fluxcd.py](scripts/fluxcd.py) | 26 contrôles : version et CVE connues, sources (HTTP, signature non vérifiée, passCredentials), déploiements (compte de service, namespace système, force, état), secrets (values, Secrets non chiffrés par SOPS, clés privées, webhooks), automatisation d'images, notifications, versions des charts, installation (multi-locataires, kubeconfig distants, récepteur exposé). Voir [Scanner Flux CD](#14-scanner-flux-cd). |
 
 ## Lancer avec Docker
 
@@ -82,6 +83,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 azure-pipelines [options]` (alias `azure`, `azp`, `azure-devops`) | Scanner Azure Pipelines seul (pipelines et modèles YAML), avec toutes ses options |
 | `guard:1.0 circleci [options]` (alias `circle`, `cci`) | Scanner CircleCI seul (`.circleci/config.yml`), avec toutes ses options |
 | `guard:1.0 elastic [options]` (alias `elk`, `elasticsearch`, `kibana`, `logstash`) | Scanner Elastic, avec toutes ses options |
+| `guard:1.0 fluxcd [options]` (alias `flux`) | Scanner Flux CD seul (dépôt GitOps et installation), avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -454,7 +456,38 @@ Ce qui est contrôlé :
 
 Commandes de test, avec une installation rapide dans kind : [Tester Elastic](#tester-elastic).
 
-### 14. Rapports, sévérités et codes retour
+### 14. Scanner Flux CD
+
+Deux sources, combinables :
+- **Dépôt GitOps** (`--path`) : `GitRepository`, `OCIRepository`, `HelmRepository`, `Bucket`, `Kustomization`, `HelmRelease`, `ImageUpdateAutomation`, `ImagePolicy`, `Receiver`, `Provider`, les composants de `flux-system` (`gotk-components.yaml`) et les `Secret` du dépôt. Aucun cluster requis.
+- **Installation dans le cluster** (détectée via les Deployments `app.kubernetes.io/part-of=flux` ou les objets `*.toolkit.fluxcd.io`) : version, options des contrôleurs, objets Flux et leur état, exposition du récepteur de webhooks.
+
+Contrôles (26, préfixe `FLX-`) :
+- **versions** : Flux antérieur à v0.29.0 (CVE-2022-24817 / 24877 / 24878, CRITICAL), version plus maintenue, version détectée (INFO) ;
+- **sources** : dépôt en `http://` / `git://` ou `insecure: true`, branche Git ou tag OCI suivi sans vérification de signature (`spec.verify`), `passCredentials: true` sur un dépôt Helm ;
+- **déploiements** : `Kustomization` / `HelmRelease` d'une équipe (hors `flux-system`, appliquant le dépôt de l'équipe) sans `serviceAccountName`, donc avec les droits cluster-admin du contrôleur ; namespace système, `force: true`, source d'un autre namespace, réconciliation suspendue, objet en échec (cluster) ;
+- **secrets** : secret en clair dans `values` ou `postBuild.substitute`, `Secret` non chiffré par SOPS dans le dépôt (HIGH), clé privée (CRITICAL), URL de webhook Slack / Teams / Discord en clair dans un `Provider` ;
+- **automatisation et notifications** : `ImageUpdateAutomation` qui pousse sur la branche suivie (sans revue), `ImagePolicy` acceptant toute version, `Provider` en HTTP, `Receiver` de type `generic` (sans signature) ;
+- **dépendances** : chart sans version, `*` ou en plage (`0.14.*`), artefact OCI `latest` ou sans référence ;
+- **installation** : verrouillage multi-locataires absent (`--no-cross-namespace-refs`, `--default-service-account`), `--insecure-kubeconfig-exec` / `--insecure-kubeconfig-tls`, `webhook-receiver` exposé en LoadBalancer / NodePort ou par un Ingress sans TLS.
+
+Les valeurs chiffrées par SOPS (`ENC[...]`, bloc `sops:`), les références (`${VAR}`, `valuesFrom`, `existingSecret`) et les Secrets ne contenant que des certificats publics ne sont pas signalés. Les `Secret` ne sont contrôlés que dans les dépôts qui contiennent des objets Flux. Côté cluster, les Secrets ne sont jamais lus.
+
+**Exemptions** : annotation `guard/ignore: "FLX-K01,FLX-R02"` sur l'objet concerné (à justifier).
+
+**Droits nécessaires** (lecture seule) : objets des groupes `source`, `kustomize`, `helm`, `notification` et `image.toolkit.fluxcd.io`, `deployments`, `services`, `ingresses`, `namespaces`.
+
+| Objectif | Commande |
+|----------|----------|
+| Dépôt GitOps uniquement (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 fluxcd --path /src --skip-cluster` |
+| Installation Flux du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 fluxcd` |
+| Cluster précis + dépôt | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 fluxcd --context mon-cluster --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 fluxcd --path /src --skip-cluster --fail-on HIGH` |
+| Liste des contrôles | `docker run --rm guard:1.0 fluxcd --list-checks` |
+
+Commandes de test avec un dépôt volontairement vulnérable et une installation Flux dans kind : [Tester Flux CD](#tester-flux-cd).
+
+### 15. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -499,7 +532,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 15. Tester en local avec kind (WSL / Linux)
+### 16. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -1149,10 +1182,118 @@ $K delete namespace guard-elastic
 
 Résultat attendu (2 CRITICAL, 4 HIGH, 6 MEDIUM, 3 LOW) : `ELK-E01` Elasticsearch et `ELK-E02` Kibana exposés sans authentification (CRITICAL), `ELK-A01` sécurité désactivée, `ELK-V01`, `ELK-V02` et `ELK-V04` versions vulnérables (HIGH).
 
+#### Tester Flux CD
+
+**1. Dépôt GitOps, sans cluster** : on écrit un dépôt volontairement vulnérable dans `/tmp/flux-demo`.
+
+```bash
+mkdir -p /tmp/flux-demo
+cat > /tmp/flux-demo/apps.yaml <<'EOF'
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: equipe-a
+  namespace: equipe-a
+spec:
+  interval: 5m
+  url: http://git.interne/equipe-a/app.git
+  ref:
+    branch: main
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: equipe-a
+  namespace: equipe-a
+spec:
+  interval: 10m
+  path: ./deploy
+  prune: true
+  targetNamespace: kube-system
+  sourceRef:
+    kind: GitRepository
+    name: equipe-a
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: bitnami
+  namespace: equipe-a
+spec:
+  interval: 1h
+  url: https://charts.bitnami.com/bitnami
+  passCredentials: true
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: redis
+  namespace: equipe-a
+spec:
+  interval: 10m
+  chart:
+    spec:
+      chart: redis
+      sourceRef:
+        kind: HelmRepository
+        name: bitnami
+  values:
+    auth:
+      password: R3disPwd2024
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Provider
+metadata:
+  name: slack
+  namespace: equipe-a
+spec:
+  type: slack
+  address: https://hooks.slack.com/services/T000/B000/XXXXXXXXXXXXXXXX
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: registry-auth
+  namespace: equipe-a
+stringData:
+  password: Regist3ryPwd
+EOF
+
+docker run --rm -v /tmp/flux-demo:/src:ro guard:1.0 fluxcd --path /src --skip-cluster
+docker run --rm -v /tmp/flux-demo:/src:ro guard:1.0 flux --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+```
+
+Résultat attendu (3 HIGH, 5 MEDIUM, 1 LOW) : `FLX-S01` mot de passe dans les `values`, `FLX-S02` Secret non chiffré et `FLX-S04` URL Slack en clair (HIGH) ; `FLX-R01` dépôt en HTTP, `FLX-R03` `passCredentials`, `FLX-K01` Kustomization d'équipe sans compte de service, `FLX-K02` déploiement dans `kube-system` et `FLX-D01` chart sans version (MEDIUM) ; `FLX-R02` branche suivie sans vérification de signature (LOW) ; `code=1` avec `--fail-on HIGH`.
+
+**2. Installation Flux dans kind** (cluster de la section précédente) :
+
+```bash
+# Installer Flux (manifeste officiel, sans la CLI flux)
+$K apply -f https://github.com/fluxcd/flux2/releases/latest/download/install.yaml
+$K -n flux-system rollout status deploy/kustomize-controller --timeout=300s
+
+# Installation par défaut
+docker run --rm --network kind $KUBE guard:1.0 fluxcd
+
+# Appliquer les objets du dépôt de démonstration, puis relancer
+$K create namespace equipe-a
+$K apply -f /tmp/flux-demo/apps.yaml
+$K -n flux-system patch svc webhook-receiver -p '{"spec":{"type":"NodePort"}}'
+docker run --rm --network kind $KUBE guard:1.0 fluxcd
+
+$K delete namespace equipe-a
+$K delete -f https://github.com/fluxcd/flux2/releases/latest/download/install.yaml
+rm -rf /tmp/flux-demo
+```
+
+Résultat attendu :
+- installation par défaut : `FLX-V03` version de Flux (INFO), `FLX-C01` verrouillage multi-locataires absent (LOW) ;
+- après application, en plus : les contrôles des objets (`FLX-R01`, `FLX-R03`, `FLX-K01`, `FLX-K02`, `FLX-S01`, `FLX-S04`, `FLX-D01`...), `FLX-K06` sources en échec (le dépôt `git.interne` n'existe pas) et `FLX-C03` `webhook-receiver` en NodePort (MEDIUM). `FLX-S02` n'apparaît pas : les Secrets du cluster ne sont pas lus.
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic (code / projet / cluster du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy + Ansible + Azure Pipelines + CircleCI + Elastic + Flux CD (code / projet / cluster du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -1230,6 +1371,9 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `ELK-C` | Échanges d'Elastic | HTTP, TLS désactivé ou non vérifié, entrée Logstash sans TLS |
 | `ELK-H` | Durcissement d'Elastic | CORS ouvert, clé de chiffrement de Kibana absente |
 | `ELK-K` | Continuité d'Elastic | volume temporaire, un seul nœud |
+| `FLX-V` / `FLX-C` | Versions et installation Flux | Flux < v0.29.0 (CVE), version plus maintenue, verrouillage multi-locataires absent, `--insecure-kubeconfig-*`, `webhook-receiver` exposé sans TLS |
+| `FLX-R` / `FLX-D` | Sources et dépendances Flux | dépôt HTTP / `insecure`, signature non vérifiée, `passCredentials`, chart sans version figée, OCI `latest` |
+| `FLX-K` / `FLX-S` / `FLX-A` | Déploiements, secrets et automatisation Flux | sans `serviceAccountName`, namespace système, `force`, secret dans les values, Secret non chiffré (SOPS), clé privée, webhook en clair, mise à jour d'images sur la branche suivie |
 | `TF-C` / `TF-L` | Calcul et journalisation | IMDSv1, ECR, ABAC / RBAC du cluster managé, ECS privilégié, Lambda sans authentification, CloudTrail, journaux EKS |
 | `ANS-C` | Configuration Ansible | `host_key_checking = False`, `StrictHostKeyChecking=no`, mot de passe Vault dans le dépôt, fichiers temporaires lisibles par tous, certificats Galaxy, `log_path` |
 | `ANS-S` | Secrets Ansible | mot de passe de connexion / become en clair, secrets dans les variables et les tâches, `vault.yml` non chiffré, clé privée, `no_log` absent, `debug` d'un secret |
@@ -1248,6 +1392,7 @@ docker run --rm guard:1.0 ansible --list-checks
 docker run --rm guard:1.0 azure-pipelines --list-checks
 docker run --rm guard:1.0 circleci --list-checks
 docker run --rm guard:1.0 elastic --list-checks
+docker run --rm guard:1.0 fluxcd --list-checks
 ```
 
 ## Structure du dépôt
@@ -1267,7 +1412,8 @@ guard/
 │   ├── ansible.py      # scanner Ansible (28 contrôles, analyse statique des playbooks, rôles, inventaires)
 │   ├── azure-pipelines.py # scanner Azure Pipelines (18 contrôles, analyse statique des pipelines et modèles)
 │   ├── circleci.py     # scanner CircleCI (18 contrôles, analyse statique de .circleci/config.yml)
-│   └── elastic.py      # scanner Elastic (35 contrôles : versions, accès, exposition, secrets, échanges)
+│   ├── elastic.py      # scanner Elastic (35 contrôles : versions, accès, exposition, secrets, échanges)
+│   └── fluxcd.py       # scanner Flux CD (26 contrôles, dépôt GitOps et installation)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -1297,6 +1443,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Azure Pipelines : pipelines et modèles YAML (`scripts/azure-pipelines.py`)
 - [x] Scanner CircleCI : configuration, orbs, jobs, workflows (`scripts/circleci.py`)
 - [x] Scanner Elastic : Elasticsearch, Kibana, Logstash, Beats (`scripts/elastic.py`)
+- [x] Scanner Flux CD : sources, déploiements, secrets, installation (`scripts/fluxcd.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Vault, Prometheus, Grafana, SonarQube...

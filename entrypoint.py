@@ -11,7 +11,7 @@ Usage :
 Produits : docker, kubernetes (alias k8s), openshift (alias ocp), helm, argocd (alias argo),
            terraform (alias tf), alloy (alias promtail), ansible,
            azure-pipelines (alias azure, azp, azure-devops), circleci (alias circle, cci),
-           elastic (alias elk, elasticsearch, kibana, logstash).
+           elastic (alias elk, elasticsearch, kibana, logstash), fluxcd (alias flux).
 Sans produit, le scanner docker est lancé (compatibilité).
 
 Options communes (plusieurs produits / all) :
@@ -63,12 +63,15 @@ PRODUCTS = {
                  "label": "CircleCI (.circleci/config.yml, orbs, jobs, workflows)"},
     "elastic": {"script": "elastic.py", "skip_live": "--skip-cluster", "cluster": True,
                 "label": "Elastic (Elasticsearch, Kibana, Logstash, Beats)"},
+    "fluxcd": {"script": "fluxcd.py", "skip_live": "--skip-cluster", "cluster": True,
+               "label": "Flux CD (sources, Kustomizations, HelmReleases, installation)"},
 }
 ALIASES = {"k8s": "kubernetes", "argo": "argocd", "argo-cd": "argocd", "tf": "terraform",
            "ocp": "openshift", "okd": "openshift", "promtail": "alloy",
            "azure": "azure-pipelines", "azp": "azure-pipelines", "azure-devops": "azure-pipelines",
            "circle": "circleci", "cci": "circleci",
-           "elk": "elastic", "elasticsearch": "elastic", "kibana": "elastic", "logstash": "elastic"}
+           "elk": "elastic", "elasticsearch": "elastic", "kibana": "elastic", "logstash": "elastic",
+           "flux": "fluxcd"}
 SEVERITIES = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
