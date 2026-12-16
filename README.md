@@ -9,10 +9,10 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
 - [Scripts de scan de vulnérabilités](#scripts-de-scan-de-vulnérabilités)
 - [Lancer avec Docker](#lancer-avec-docker)
   - [Choisir les produits à tester](#choisir-les-produits-à-tester)
-  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift)
-  - [Rapports, sévérités et codes retour](#9-rapports-sévérités-et-codes-retour)
-  - [Tester en local avec kind (WSL / Linux)](#10-tester-en-local-avec-kind-wsl--linux)
-    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Tous les produits](#tester-tous-les-produits-dun-coup)
+  - [Scanner Docker](#3-scanner-docker) · [Scanner Kubernetes](#4-scanner-kubernetes) · [Scanner Helm](#5-scanner-helm) · [Scanner Argo CD](#6-scanner-argo-cd) · [Scanner Terraform](#7-scanner-terraform) · [Scanner OpenShift](#8-scanner-openshift) · [Scanner Alloy](#9-scanner-alloy)
+  - [Rapports, sévérités et codes retour](#10-rapports-sévérités-et-codes-retour)
+  - [Tester en local avec kind (WSL / Linux)](#11-tester-en-local-avec-kind-wsl--linux)
+    - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Remarques](#remarques)
@@ -57,6 +57,7 @@ Pour auditer aussi le démon Docker et un cluster Kubernetes, voir [Choisir les 
 | Argo CD | [scripts/argocd.py](scripts/argocd.py) | 40 contrôles : version et CVE connues, configuration (authentification, accès anonyme, admin initial, TLS, RBAC, SSO), exposition, AppProjects, Applications (dépôts, secrets Helm, path traversal), dépôts et clusters enregistrés. Voir [Scanner Argo CD](#6-scanner-argo-cd). |
 | Terraform | [scripts/terraform.py](scripts/terraform.py) | 56 contrôles (analyse statique, AWS / Azure / Google Cloud) : état et backend, versions et modules, secrets (providers, ressources, `.tfvars`, variables, outputs), réseau ouvert à Internet, stockage public ou non chiffré, IAM trop large, calcul et journalisation ; code `.tf` et plans JSON. Voir [Scanner Terraform](#7-scanner-terraform). |
 | OpenShift | [scripts/openshift.py](scripts/openshift.py) | 39 contrôles propres à OpenShift : SCC (privileged, RunAsAny, accès à l'hôte, SCC accordée à tous, droit `use`, pods admis en privileged/anyuid), Routes (sans TLS, HTTP accepté, clé privée), authentification (kubeadmin, fournisseurs d'identité, jetons OAuth), configuration du cluster (TLS, audit, chiffrement etcd, registres, version), BuildConfig, ImageStream, Template, DeploymentConfig. Voir [Scanner OpenShift](#8-scanner-openshift). |
+| Alloy | [scripts/alloy.py](scripts/alloy.py) | 25 contrôles de la collecte des logs, métriques et traces (Alloy, Promtail, Grafana Agent) : versions, interface ouverte, exposition, droits sur les Secrets, accès à l'hôte, identifiants en clair, échanges ; `*.alloy`, `values` Helm, Flux, Argo CD, manifests et cluster. Voir [Scanner Alloy](#9-scanner-alloy). |
 
 ## Lancer avec Docker
 
@@ -72,6 +73,7 @@ Les scripts sont packagés dans l'image `guard` (voir le [Dockerfile](Dockerfile
 | `guard:1.0 helm [options]` | Scanner Helm seul (charts et releases), avec toutes ses options |
 | `guard:1.0 argocd [options]` (alias `argo`) | Scanner Argo CD seul, avec toutes ses options |
 | `guard:1.0 terraform [options]` (alias `tf`) | Scanner Terraform seul (code et plans JSON), avec toutes ses options |
+| `guard:1.0 alloy [options]` (alias `promtail`) | Scanner Alloy, avec toutes ses options |
 | `guard:1.0 kubernetes,helm [options communes]` | Plusieurs produits, dans l'ordre donné |
 | `guard:1.0 all [options communes]` | **Tous les produits** |
 | `guard:1.0 list` | Liste des produits disponibles |
@@ -274,7 +276,37 @@ Commandes de test avec des manifests volontairement vulnérables : [Tester OpenS
 
 Les alias `ocp` et `okd` sont acceptés (`guard:1.0 ocp --path /src --skip-cluster`).
 
-### 9. Rapports, sévérités et codes retour
+### 9. Scanner Alloy
+
+Audite **Grafana Alloy**, l'agent qui collecte les logs, métriques et traces, et signale ses prédécesseurs en fin de vie (**Promtail**, **Grafana Agent**). Deux sources, analysées séparément ou ensemble :
+- **Fichiers** (`--path`) : configuration Alloy (`*.alloy`, `*.river`), `values` des charts `alloy`, `k8s-monitoring` et `promtail`, HelmRelease Flux, Application Argo CD, ressources de l'opérateur Alloy, configuration Promtail, manifests. Aucun cluster requis.
+- **Cluster** : installation en place, reconnue par ses images. La configuration est lue dans la ConfigMap montée par Alloy.
+
+Ce qui est contrôlé :
+- **versions** : CVE-2026-75889, version de plus de six mois, Promtail et Grafana Agent en fin de vie, image non épinglée, composants expérimentaux ; la version est déduite de celle du chart si aucun tag n'est indiqué ;
+- **accès** : interface ouverte à tout le cluster, débogage en direct (contenu des logs visible), réception de données sans authentification ;
+- **exposition** : interface en LoadBalancer, NodePort ou Ingress (CRITICAL si le débogage en direct est activé), port de réception exposé, TLS absent ;
+- **droits** : lecture de tous les Secrets du cluster (droit donné par défaut par le chart), `nodes/proxy`, conteneur root ou privilégié, socket Docker ou système de fichiers de l'hôte ;
+- **secrets** : identifiants en clair, clé privée, secret converti en texte simple ;
+- **échanges** : envoi en HTTP (LOW à l'intérieur du cluster), TLS non vérifié, configuration distante non protégée, secrets des logs non masqués.
+
+`ALY-V01` (CVE-2026-75889) dépend du composant `prometheus.operator.servicemonitors` : HIGH s'il est utilisé, LOW s'il ne l'est pas, MEDIUM si la configuration n'est pas connue.
+
+**Droits nécessaires** (lecture seule) : `deployments`, `statefulsets`, `daemonsets`, `services`, `ingresses`, `networkpolicies`, `configmaps`, `clusterroles`, `clusterrolebindings`. Les Secrets ne sont jamais lus ; si la configuration s'y trouve, `ALY-I02` (INFO) le signale. Les namespaces `openshift-*` sont ignorés, sauf avec `--include-system`.
+
+**Exemptions** : un commentaire `guard:ignore ALY-A01,ALY-C04` (`#` en YAML, `//` en Alloy) vaut pour tout le fichier ; annotation `guard/ignore` sur un objet Kubernetes.
+
+| Objectif | Commande |
+|----------|----------|
+| Configuration versionnée (CI, sans cluster) | `docker run --rm -v ${PWD}:/src:ro guard:1.0 alloy --path /src --skip-cluster` |
+| Alloy du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 alloy` |
+| Cluster précis + fichiers | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 alloy --context mon-cluster --path /src` |
+| CI : échec si HIGH ou plus | `docker run --rm -v ${PWD}:/src:ro guard:1.0 alloy --path /src --skip-cluster --fail-on HIGH` |
+| Liste des contrôles | `docker run --rm guard:1.0 alloy --list-checks` |
+
+Commandes de test, avec une installation rapide dans kind : [Tester Alloy](#tester-alloy).
+
+### 10. Rapports, sévérités et codes retour
 
 **Sévérités** (de la plus faible à la plus forte) : `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Par défaut, l'affichage commence à `LOW` (`--min-severity INFO` pour tout voir).
 
@@ -319,7 +351,7 @@ Exemple de job CI (bloquant à partir de HIGH) :
 docker run --rm -v "$PWD":/src:ro guard:1.0 all --path /src --files-only --fail-on HIGH
 ```
 
-### 10. Tester en local avec kind (WSL / Linux)
+### 11. Tester en local avec kind (WSL / Linux)
 
 [kind](https://kind.sigs.k8s.io/) crée un cluster Kubernetes dans des conteneurs Docker : pratique pour tester le scanner sans cluster réel. Toutes les commandes ci-dessous se lancent **dans WSL (Ubuntu)** ou sous Linux.
 
@@ -601,10 +633,105 @@ rm -rf /tmp/ocp-demo
 
 Résultat attendu : `OCP-S05` SCC privilégiée accordée à `system:authenticated` (CRITICAL), `OCP-R03` clé privée versionnée dans la Route (CRITICAL), `OCP-S01` / `OCP-S02` SCC privileged et RunAsAny (HIGH), `OCP-A06` GitHub sans organisation (HIGH), `OCP-T01` mot de passe par défaut dans le Template (HIGH), `OCP-B01` build `Custom` (HIGH), `OCP-R01` / `OCP-R02` Route sans TLS et HTTP accepté (MEDIUM), `OCP-B02` Git en HTTP (MEDIUM), `OCP-A05` (LOW), soit `CRITICAL: 2  HIGH: 5  MEDIUM: 3  LOW: 1` ; `code=1` avec `--fail-on HIGH`.
 
+#### Tester Alloy
+
+`values` volontairement vulnérables, sans cluster :
+
+```bash
+mkdir -p /tmp/alloy-demo
+cat > /tmp/alloy-demo/values.yaml <<'EOF'
+# Chart alloy
+image: {tag: v1.7.5}
+service: {type: NodePort}
+controller:
+  volumes:
+    extra: [{name: docker, hostPath: {path: /var/run/docker.sock}}]
+alloy:
+  listenAddr: 0.0.0.0
+  stabilityLevel: experimental
+  securityContext: {privileged: true, runAsUser: 0}
+  configMap:
+    content: |-
+      livedebugging { enabled = true }
+      remotecfg { url = "http://config.exemple.fr" }
+      prometheus.operator.servicemonitors "tous" {
+        forward_to = [prometheus.remote_write.metriques.receiver]
+      }
+      loki.source.api "entree" {
+        http { listen_address = "0.0.0.0" }
+        forward_to = [loki.write.logs.receiver]
+      }
+      loki.write "logs" {
+        endpoint {
+          url = "http://loki.exemple.fr/loki/api/v1/push"
+          basic_auth {
+            username = "alloy"
+            password = "P4ssLoki2026"
+          }
+        }
+      }
+      prometheus.remote_write "metriques" {
+        endpoint {
+          url = "https://metriques.exemple.fr/api/v1/push"
+          tls_config { insecure_skip_verify = true }
+        }
+      }
+EOF
+
+docker run --rm -v /tmp/alloy-demo:/src:ro guard:1.0 alloy --path /src --skip-cluster
+docker run --rm -v /tmp/alloy-demo:/src:ro guard:1.0 alloy --path /src --skip-cluster --fail-on HIGH; echo "code=$?"
+```
+
+Résultat attendu (1 CRITICAL, 4 HIGH, 7 MEDIUM, 3 LOW) : `ALY-E01` interface exposée avec débogage en direct (CRITICAL), `ALY-R04` socket Docker, `ALY-S01` mot de passe en clair, `ALY-C03` configuration distante en HTTP, `ALY-V01` version vulnérable (HIGH) ; dernière commande : `code=1`.
+
+Vraie installation dans kind, supprimée après le test (`helm` vient de l'image guard) :
+
+```bash
+# helm et kubectl de l'image guard, branchés sur le cluster kind
+H="docker run --rm -i --network kind $KUBE -e HOME=/tmp --entrypoint sh guard:1.0"
+
+# 1. Installer
+$H <<'EOF'
+helm repo add grafana https://grafana.github.io/helm-charts
+helm install alloy grafana/alloy --version 0.12.6 -n guard-alloy --create-namespace --wait --timeout 5m --skip-crds -f - <<'YAML'
+crds: {create: false}
+service: {type: NodePort}
+alloy:
+  stabilityLevel: experimental
+  configMap:
+    content: |-
+      livedebugging { enabled = true }
+      discovery.kubernetes "pods" { role = "pod" }
+      loki.source.kubernetes "pods" {
+        targets    = discovery.kubernetes.pods.targets
+        forward_to = [loki.write.logs.receiver]
+      }
+      loki.write "logs" {
+        endpoint {
+          url = "http://loki.logs.svc:3100/loki/api/v1/push"
+          basic_auth {
+            username = "alloy"
+            password = "P4ssLoki2026"
+          }
+        }
+      }
+YAML
+EOF
+
+# 2. Scanner
+docker run --rm --network kind $KUBE guard:1.0 alloy
+
+# 3. Désinstaller
+$H -c 'helm uninstall alloy -n guard-alloy'
+$K delete namespace guard-alloy
+```
+
+Résultat attendu : 1 CRITICAL, 3 HIGH, 3 MEDIUM, 5 LOW : `ALY-E01` interface exposée avec débogage en direct (CRITICAL), `ALY-R01` lecture de tous les Secrets et `ALY-R02` `nodes/proxy` (droits par défaut du chart), `ALY-S01` mot de passe en clair dans la ConfigMap (HIGH).
+
 #### Tester tous les produits d'un coup
 
 ```bash
-# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform (code du dossier courant), avec synthèse globale
+# Docker + Kubernetes + OpenShift + Helm + Argo CD + Terraform + Alloy (code du dossier courant), avec synthèse globale
 docker run --rm --network kind --group-add "$GID" \
   -v /var/run/docker.sock:/var/run/docker.sock $KUBE \
   -v "$PWD":/src:ro guard:1.0 all --path /src
@@ -657,6 +784,12 @@ Chaque contrôle a un identifiant stable `<OUTIL>-<famille><numéro>`. La liste 
 | `OCP-A` | Authentification OpenShift | `kubeadmin`, htpasswd, fournisseur d'identité sans TLS ou ouvert à tous, durée des jetons, self-provisioner |
 | `OCP-C` | Cluster OpenShift | profil TLS `Old`, audit désactivé, etcd non chiffré, registres non sécurisés, registre exposé, version |
 | `OCP-B` / `OCP-I` / `OCP-T` / `OCP-W` | Applications OpenShift | BuildConfig `Custom` / secrets / Git HTTP, ImageStream `insecure`, Template avec mot de passe par défaut, DeploymentConfig |
+| `ALY-V` | Versions d'Alloy | CVE, version ancienne, Promtail et Grafana Agent, image non épinglée, composants expérimentaux |
+| `ALY-A` | Accès à Alloy | interface ouverte, débogage en direct, réception sans authentification |
+| `ALY-E` | Exposition d'Alloy | interface ou port de réception hors du cluster, TLS absent |
+| `ALY-R` | Droits d'Alloy | lecture de tous les Secrets, `nodes/proxy`, root ou privilégié, accès à l'hôte |
+| `ALY-S` | Secrets d'Alloy | identifiant en clair, clé privée, secret visible dans l'interface |
+| `ALY-C` | Échanges d'Alloy | HTTP, TLS non vérifié, configuration distante, secrets des logs non masqués |
 | `TF-G` | Code et état Terraform | tfstate dans le dépôt, backend local / non chiffré / HTTP, versions non contraintes, lock file absent, module non épinglé ou HTTP, provisioners, provider sans TLS, `.gitignore` |
 | `TF-S` | Secrets Terraform | identifiants dans un provider, secret en dur, `.tfvars`, variable avec `default` ou sans `sensitive`, output secret, clé privée, `user_data` |
 | `TF-N` | Réseau (cloud) | Security Group / NSG / pare-feu ouvert à Internet, HTTP en clair, TLS 1.0/1.1, IP publique, API Kubernetes managée exposée |
@@ -671,6 +804,7 @@ docker run --rm guard:1.0 openshift --list-checks
 docker run --rm guard:1.0 helm --list-checks
 docker run --rm guard:1.0 argocd --list-checks
 docker run --rm guard:1.0 terraform --list-checks
+docker run --rm guard:1.0 alloy --list-checks
 ```
 
 ## Structure du dépôt
@@ -685,7 +819,8 @@ guard/
 │   ├── openshift.py    # scanner OpenShift (39 contrôles : SCC, Routes, OAuth, cluster, builds)
 │   ├── helm.py         # scanner Helm (17 contrôles + contrôles K8S sur les objets des releases)
 │   ├── argocd.py       # scanner Argo CD (40 contrôles)
-│   └── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   ├── terraform.py    # scanner Terraform (56 contrôles, analyse statique du code et des plans)
+│   └── alloy.py        # scanner Alloy (25 contrôles : versions, accès, droits, secrets, échanges)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
@@ -710,6 +845,7 @@ Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `
 - [x] Scanner Argo CD : installation, projets, applications, dépôts (`scripts/argocd.py`)
 - [x] Scanner Terraform : code, variables, état, plans JSON (`scripts/terraform.py`)
 - [x] Scanner OpenShift : SCC, Routes, authentification, configuration du cluster, builds (`scripts/openshift.py`)
+- [x] Scanner Alloy, Promtail et Grafana Agent (`scripts/alloy.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
 - [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
 - [ ] Scanners suivants : Ansible, Vault, Prometheus, Grafana, ELK, SonarQube...
