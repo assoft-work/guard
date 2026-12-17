@@ -173,7 +173,7 @@ Commandes de test avec un conteneur volontairement vulnérable : [Tester Docker]
 
 Deux sources, combinables :
 - **Manifests et charts Helm** d'un dossier (`--path`) : fichiers YAML (multi-documents, `List`) et charts rendus avec `helm template`. Aucun cluster requis.
-- **Cluster** : via `kubectl` et le kubeconfig monté dans le conteneur. Les namespaces `kube-system`, `kube-public` et `kube-node-lease` sont exclus par défaut (`--include-system` pour les inclure).
+- **Cluster** : via `kubectl` et le kubeconfig monté dans le conteneur. Les namespaces `kube-system`, `kube-public` et `kube-node-lease` sont exclus par défaut (`--include-system` pour les inclure). Si le cluster est injoignable (réseau, mauvaise adresse de serveur, kubeconfig invalide), l'audit échoue rapidement avec un message clair plutôt que de se bloquer : chaque requête `kubectl` est bornée par `--request-timeout` (15 s par défaut).
 
 | Objectif | Commande |
 |----------|----------|
@@ -181,6 +181,7 @@ Deux sources, combinables :
 | Cluster du contexte courant | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config guard:1.0 kubernetes` |
 | Cluster précis + manifests | `docker run --rm -v ${HOME}\.kube:/kube:ro -e KUBECONFIG=/kube/config -v ${PWD}:/src:ro guard:1.0 kubernetes --context mon-cluster --path /src` |
 | Inclure les namespaces système | ajouter `--include-system` |
+| Délai max par requête (échec rapide si cluster injoignable) | ajouter `--request-timeout 15s` (défaut ; `0` = illimité) |
 | Liste des contrôles | `docker run --rm guard:1.0 kubernetes --list-checks` |
 
 Commandes de test avec des ressources volontairement vulnérables : [Tester Kubernetes](#tester-kubernetes).
