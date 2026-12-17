@@ -200,6 +200,16 @@ def run(cmd: list[str], timeout: int = 120) -> tuple[int, str, str]:
         return 124, "", f"délai dépassé : {' '.join(cmd)}"
 
 
+def timeout_seconds(value: str) -> int | None:
+    """Convertit une durée kubectl ('15s', '1m', '2h', '0') en secondes ; None = illimité."""
+    if not value or value == "0":
+        return None
+    m = re.fullmatch(r"(\d+)(s|m|h)?", value.strip())
+    if not m:
+        return None
+    return int(m.group(1)) * {"s": 1, "m": 60, "h": 3600}[m.group(2) or "s"]
+
+
 def is_secret_value(key: str, value) -> bool:
     if not isinstance(value, (str, int)) or isinstance(value, bool):
         return False
@@ -571,10 +581,25 @@ CLUSTER_KINDS = ("namespaces,pods,deployments,statefulsets,daemonsets,jobs,cronj
                  "networkpolicies,roles,rolebindings,clusterroles,clusterrolebindings")
 
 
-def check_cluster(report: Report, kubectl: list[str], include_system: bool) -> int:
-    code, out, _ = run([*kubectl, "version", "-o", "json"])
+def check_cluster(report: Report, kubectl: list[str], include_system: bool,
+                  timeout_s: int | None = None) -> int:
+    probe_to = (timeout_s + 5) if timeout_s else 300
+    # La récupération des objets sert aussi de test de connectivité décisif : elle
+    # exige un aller-retour serveur (contrairement à `kubectl version`, qui renvoie
+    # la version client même hors ligne). Un délai dépassé = cluster injoignable.
+    code, out, err = run([*kubectl, "get", CLUSTER_KINDS, "-A", "-o", "json"], timeout=probe_to)
+    if code == 124:
+        raise RuntimeError(
+            f"cluster injoignable (pas de réponse en {probe_to}s) ; "
+            "vérifiez le réseau, l'adresse du serveur et le kubeconfig.")
+    if code != 0:
+        raise RuntimeError(err.strip() or "kubectl get a échoué")
+    items = flatten([json.loads(out)])
+
+    # Version du serveur (informatif) : le cluster est déjà joignable à ce stade.
+    vcode, vout, _ = run([*kubectl, "version", "-o", "json"], timeout=probe_to)
     try:
-        sv = (json.loads(out) if code == 0 else {}).get("serverVersion") or {}
+        sv = (json.loads(vout) if vcode == 0 else {}).get("serverVersion") or {}
         git_version = sv.get("gitVersion", "?")
         report.add("K8S-C01", "cluster", git_version)
         m = re.match(r"v?(\d+)\.(\d+)", git_version)
@@ -582,11 +607,6 @@ def check_cluster(report: Report, kubectl: list[str], include_system: bool) -> i
             report.add("K8S-C02", "cluster", f"{git_version} < {K8S_MIN_SUPPORTED[0]}.{K8S_MIN_SUPPORTED[1]}")
     except ValueError:
         pass
-
-    code, out, err = run([*kubectl, "get", CLUSTER_KINDS, "-A", "-o", "json"], timeout=300)
-    if code != 0:
-        raise RuntimeError(err.strip() or "kubectl get a échoué")
-    items = flatten([json.loads(out)])
 
     objects = []
     for obj in items:
@@ -650,6 +670,9 @@ def main() -> int:
     ap.add_argument("--skip-cluster", action="store_true", help="Ne pas auditer le cluster (kubectl non requis).")
     ap.add_argument("--context", help="Contexte kubeconfig à utiliser.")
     ap.add_argument("--kubeconfig", help="Chemin du kubeconfig.")
+    ap.add_argument("--request-timeout", default="15s", metavar="DURÉE",
+                    help="Délai maximal par requête kubectl (ex. 15s, 1m ; 0 = illimité). "
+                         "Évite un blocage si le cluster est injoignable.")
     ap.add_argument("--include-system", action="store_true", help="Inclure kube-system, kube-public, kube-node-lease.")
     ap.add_argument("--min-severity", default="LOW", choices=SEVERITIES, help="Sévérité minimale affichée.")
     ap.add_argument("--fail-on", choices=SEVERITIES, help="Code retour 1 si une vulnérabilité >= ce niveau est trouvée.")
@@ -684,9 +707,12 @@ def main() -> int:
             kubectl += ["--kubeconfig", args.kubeconfig]
         if args.context:
             kubectl += ["--context", args.context]
+        if args.request_timeout and args.request_timeout != "0":
+            kubectl += [f"--request-timeout={args.request_timeout}"]
         print("[*] Cluster...", file=sys.stderr)
         try:
-            n = check_cluster(report, kubectl, args.include_system)
+            n = check_cluster(report, kubectl, args.include_system,
+                              timeout_seconds(args.request_timeout))
         except RuntimeError as exc:
             print(f"Erreur : impossible d'interroger le cluster.\n{exc}", file=sys.stderr)
             return 2
