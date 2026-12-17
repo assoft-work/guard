@@ -18,6 +18,13 @@ lic/
 *.key
 guard-license.json
 
+# Kubeconfig (jeton d'accès + CA du cluster — ne jamais committer)
+payload.yaml
+rancher.yaml
+kubeconfig*
+*.kubeconfig
+*kubeconfig.yaml
+
 # Éditeurs / OS
 .vscode/
 .idea/

@@ -48,7 +48,9 @@ COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=k8s-tools /usr/local/bin/kubectl /usr/local/bin/helm /usr/local/bin/
 
 # PyYAML : lecture des manifests Kubernetes et des charts Helm
-RUN pip install --no-cache-dir pyyaml==6.0.2 python-hcl2==7.3.1
+# cryptography : vérification de la licence Ed25519 quand le gate est activé
+# (gate inerte sans clé ; activable en dev avec -e GUARD_LICENSE_PUBKEY=, cf. entrypoint.py)
+RUN pip install --no-cache-dir pyyaml==6.0.2 python-hcl2==7.3.1 cryptography==44.0.0
 
 # Utilisateur non-root dédié
 RUN groupadd --system --gid 10001 guard \
