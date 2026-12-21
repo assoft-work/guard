@@ -76,6 +76,15 @@ RUN test -n "${GUARD_LICENSE_PUBKEY}" \
 
 # Les scanners sont importés dynamiquement (importlib) : il faut les inclure
 # explicitement. PYTHONPATH rend scripts/ importable à la compilation.
+# Un nom de module ne peut pas contenir de tiret : azure-pipelines.py & co sont
+# renommés azure_pipelines.py… (entrypoint.py essaie ce nom en premier).
+# La liste des modules est construite depuis scripts/ : un nouveau scanner est
+# inclus sans modifier ce fichier.
+RUN cd /src/scripts \
+ && for f in *-*.py; do mv "$f" "$(echo "$f" | tr '-' '_')"; done \
+ && ls *.py | sed 's/\.py$//' | sed 's/^/--include-module=/' > /src/modules.txt \
+ && test "$(wc -l < /src/modules.txt)" -ge 21 \
+ && cat /src/modules.txt
 # Caches persistants : ccache (objets C) + cache interne de Nuitka. Ils survivent
 # aux rebuilds grâce à BuildKit, donc un changement de clé ne recompile que le peu
 # qui a vraiment changé. --jobs parallélise la compilation C sur tous les cœurs.
@@ -88,12 +97,7 @@ RUN --mount=type=cache,target=/root/.cache/ccache \
       --jobs=$(nproc) \
       --output-dir=/build \
       --output-filename=guard \
-      --include-module=docker \
-      --include-module=kubernetes \
-      --include-module=helm \
-      --include-module=argocd \
-      --include-module=openshift \
-      --include-module=terraform \
+      $(cat /src/modules.txt) \
       --include-package=hcl2 \
       --include-package-data=hcl2 \
       --include-package=lark \

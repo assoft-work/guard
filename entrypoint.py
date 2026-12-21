@@ -271,7 +271,7 @@ def enforce_license() -> None:
     except LicenseError as exc:
         print(f"\n[LICENCE] Démarrage refusé : {exc}", file=sys.stderr)
         sys.exit(3)
-    if info is not None:
+    if info is not None and not os.environ.get("GUARD_MULTI"):
         exp = _parse_ts(info["expires_at"]).date()
         who = info.get("customer", "?")
         plan = info.get("plan", "?")
@@ -342,13 +342,59 @@ def resolve(name: str) -> str | None:
     return name if name in PRODUCTS else None
 
 
-def run_single(product: str, args: list[str]) -> None:
-    """Un seul produit : on passe la main au script avec toutes ses options."""
-    import runpy
-    script = os.path.join(SCRIPTS, PRODUCTS[product]["script"])
-    sys.path.insert(0, SCRIPTS)
-    sys.argv = [script, *args]
-    runpy.run_path(script, run_name="__main__")
+# Chemin du binaire lancé, mémorisé avant que run_single ne réécrive sys.argv.
+_SELF_BINARY = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else "/app/guard"
+
+
+def _self_cmd() -> list[str]:
+    """Commande pour relancer guard lui-même sur un seul produit (mode plusieurs produits).
+
+    Sous Nuitka (image de production), le binaire compilé EST l'exécutable : sys.executable
+    le désigne. En développement, on relance l'interpréteur sur ce fichier. Dans les deux
+    cas, aucun script .py n'est lancé directement : la licence ne peut pas être contournée.
+    """
+    if "__compiled__" in globals():  # défini par Nuitka
+        # sys.executable vaut <dist>/python sous Nuitka standalone (fichier inexistant) :
+        # on relance le binaire réellement exécuté (argv[0] mémorisé au démarrage).
+        return [_SELF_BINARY]
+    return [sys.executable, os.path.abspath(__file__)]
+
+
+def _import_scanner(product: str):
+    """Importe le module d'un scanner.
+
+    Les fichiers à tiret (azure-pipelines.py…) ne sont pas des noms de module valides
+    pour Nuitka : l'image de production les compile sous le nom à tiret bas
+    (azure_pipelines), qu'on essaie en premier ; en développement, le fichier .py à
+    tiret reste importable tel quel.
+    """
+    import importlib
+    if SCRIPTS not in sys.path:
+        sys.path.insert(0, SCRIPTS)
+    name = PRODUCTS[product]["script"][:-3]  # "docker.py" -> "docker"
+    if "-" in name:
+        try:
+            return importlib.import_module(name.replace("-", "_"))
+        except ModuleNotFoundError:
+            pass
+    return importlib.import_module(name)
+
+
+def run_single(product: str, args: list[str]) -> int:
+    """Un seul produit : import du module scanner en mémoire, puis main().
+
+    Pas de runpy ni de chemin .py : le binaire de production ne contient aucun script.
+    Le code retour du scanner est propagé (--fail-on fonctionne sur un produit seul).
+    """
+    scanner = _import_scanner(product)
+    sys.argv = [product, *args]
+    try:
+        rc = scanner.main()
+    except SystemExit as exc:  # un scanner peut quitter par sys.exit()
+        rc = exc.code
+    if rc is None:
+        return 0
+    return rc if isinstance(rc, int) else 1
 
 
 def live_available(product: str) -> bool:
@@ -400,7 +446,7 @@ def run_many(products: list[str], argv: list[str]) -> int:
             summary.append((product, "ignoré", None))
             continue
 
-        cmd = [sys.executable, os.path.join(SCRIPTS, info["script"]), "--min-severity", opts.min_severity]
+        cmd = _self_cmd() + [product, "--min-severity", opts.min_severity]
         for p in opts.path:
             cmd += ["--path", p]
         if not live and not files_only_product:
@@ -510,8 +556,7 @@ def main() -> int:
     enforce_license()  # au-dela d'ici, un scan va demarrer : licence exigee
 
     if not args or args[0].startswith("-"):
-        run_single("docker", args)  # compatibilité : docker par défaut
-        return 0
+        return run_single("docker", args)  # compatibilité : docker par défaut
 
     selector, rest = args[0], args[1:]
     if selector.lower() == "all":
@@ -528,8 +573,7 @@ def main() -> int:
         products = list(dict.fromkeys(products))
 
     if len(products) == 1 and selector.lower() != "all":
-        run_single(products[0], rest)
-        return 0
+        return run_single(products[0], rest)
     return run_many(products, rest)
 
 
