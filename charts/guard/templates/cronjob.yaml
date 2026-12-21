@@ -1,0 +1,136 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "guard.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "guard.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  {{- with .Values.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  suspend: {{ .Values.suspend }}
+  concurrencyPolicy: {{ .Values.concurrencyPolicy }}
+  successfulJobsHistoryLimit: {{ .Values.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "guard.selectorLabels" . | nindent 8 }}
+    spec:
+      backoffLimit: {{ .Values.backoffLimit }}
+      activeDeadlineSeconds: {{ .Values.activeDeadlineSeconds }}
+      ttlSecondsAfterFinished: {{ .Values.ttlSecondsAfterFinished }}
+      template:
+        metadata:
+          labels:
+            {{- include "guard.selectorLabels" . | nindent 12 }}
+            {{- with .Values.podLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.podAnnotations }}
+          annotations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        spec:
+          serviceAccountName: {{ include "guard.serviceAccountName" . }}
+          # Jeton projeté explicitement (volume sa-token) : durée de vie courte.
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: guard
+              image: {{ include "guard.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args:
+                - {{ .Values.scan.products | quote }}
+                - --min-severity
+                - {{ .Values.scan.minSeverity | quote }}
+                {{- with .Values.scan.failOn }}
+                - --fail-on
+                - {{ . | quote }}
+                {{- end }}
+                {{- if .Values.scan.includeSystem }}
+                - --include-system
+                {{- end }}
+                - --json
+                - /reports/guard.json
+                - --no-color
+                {{- range .Values.scan.extraArgs }}
+                - {{ . | quote }}
+                {{- end }}
+              {{- if .Values.license.enabled }}
+              env:
+                - name: GUARD_LICENSE
+                  value: /license/{{ .Values.license.key }}
+              {{- end }}
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              volumeMounts:
+                # HOME, caches Helm et kubectl : la racine est en lecture seule.
+                - name: tmp
+                  mountPath: /tmp
+                - name: reports
+                  mountPath: /reports
+                - name: sa-token
+                  mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                  readOnly: true
+                {{- if .Values.license.enabled }}
+                - name: license
+                  mountPath: /license
+                  readOnly: true
+                {{- end }}
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: sa-token
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      path: token
+                      expirationSeconds: {{ .Values.tokenExpirationSeconds }}
+                  - configMap:
+                      name: kube-root-ca.crt
+                      items:
+                        - key: ca.crt
+                          path: ca.crt
+                  - downwardAPI:
+                      items:
+                        - path: namespace
+                          fieldRef:
+                            fieldPath: metadata.namespace
+            - name: reports
+              {{- if .Values.report.persistence.enabled }}
+              persistentVolumeClaim:
+                claimName: {{ include "guard.reportClaim" . }}
+              {{- else }}
+              emptyDir: {}
+              {{- end }}
+            {{- if .Values.license.enabled }}
+            - name: license
+              secret:
+                secretName: {{ required "license.existingSecret est requis quand license.enabled=true" .Values.license.existingSecret }}
+                items:
+                  - key: {{ .Values.license.key }}
+                    path: {{ .Values.license.key }}
+            {{- end }}
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.affinity }}
+          affinity:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}

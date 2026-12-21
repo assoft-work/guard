@@ -1,0 +1,21 @@
+{{- if and .Values.report.persistence.enabled (not .Values.report.persistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "guard.reportClaim" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "guard.labels" . | nindent 4 }}
+  annotations:
+    # Les rapports survivent à la désinstallation du chart.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    {{- toYaml .Values.report.persistence.accessModes | nindent 4 }}
+  {{- with .Values.report.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.report.persistence.size }}
+{{- end }}

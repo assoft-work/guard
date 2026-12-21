@@ -1,0 +1,24 @@
+guard est installé : scan planifié « {{ .Values.schedule }} » ({{ .Values.scan.products }}).
+
+Lancer un scan tout de suite :
+  kubectl -n {{ .Release.Namespace }} create job --from=cronjob/{{ include "guard.fullname" . }} {{ include "guard.fullname" . }}-manuel
+
+Lire la synthèse :
+  kubectl -n {{ .Release.Namespace }} logs job/{{ include "guard.fullname" . }}-manuel
+{{- if .Values.report.persistence.enabled }}
+
+Rapport JSON : /reports/guard.json dans le volume {{ include "guard.reportClaim" . }}.
+{{- else }}
+
+Rapport JSON non conservé (report.persistence.enabled=false) : seule la synthèse des logs reste.
+{{- end }}
+{{- if not .Values.rbac.readSecrets }}
+
+rbac.readSecrets=false : les releases Helm (stockées dans des Secrets), les Secrets Argo CD
+et kubeadmin (OpenShift) ne sont pas audités.
+{{- end }}
+{{- with .Values.scan.failOn }}
+
+Un problème de niveau {{ . }} ou plus met le Job en échec : à surveiller
+(ex. alerte KubeJobFailed de kube-prometheus-stack).
+{{- end }}

@@ -15,6 +15,7 @@ Boîte à outils DevSecOps : un scanner de vulnérabilités par outil d'entrepri
     - [Docker](#tester-docker) · [Kubernetes](#tester-kubernetes) · [Helm](#tester-helm) · [Argo CD](#tester-argo-cd) · [Terraform](#tester-terraform) · [OpenShift](#tester-openshift) · [Alloy](#tester-alloy) · [Ansible](#tester-ansible) · [Azure Pipelines](#tester-azure-pipelines) · [CircleCI](#tester-circleci) · [Elastic](#tester-elastic) · [Flux CD](#tester-flux-cd) · [GitHub Actions](#tester-github-actions) · [GitLab CI](#tester-gitlab-ci) · [Grafana](#tester-grafana) · [Harness](#tester-harness) · [Jenkins](#tester-jenkins) · [Loki](#tester-loki) · [Prometheus](#tester-prometheus) · [Spinnaker](#tester-spinnaker) · [Travis CI](#tester-travis-ci) · [Tous les produits](#tester-tous-les-produits-dun-coup)
 - [Référence des contrôles](#référence-des-contrôles)
 - [Structure du dépôt](#structure-du-dépôt)
+- [Déployer guard dans un cluster (chart Helm)](#déployer-guard-dans-un-cluster-chart-helm)
 - [Édition sous licence (production)](#édition-sous-licence-production)
 - [Remarques](#remarques)
 - [Feuille de route](#feuille-de-route)
@@ -2395,12 +2396,51 @@ guard/
 │   ├── prometheus.py   # scanner Prometheus / Alertmanager (29 contrôles : versions, accès, droits, secrets, alertes)
 │   ├── spinnaker.py    # scanner Spinnaker (38 contrôles : installation, configuration, pipelines)
 │   └── travis-ci.py    # scanner Travis CI (18 contrôles, analyse statique de .travis.yml)
+├── charts/guard/       # chart Helm : scan planifié dans le cluster (voir Déployer guard dans un cluster)
 ├── tools/              # usage éditeur, hors image : sign_license.py (clés et licences), license_server.py (mode en ligne)
 ├── .dockerignore
 └── .gitignore          # rapport*.json, __pycache__, .env...
 ```
 
 Ajouter un outil : créer `scripts/<outil>.py` sur le même modèle (catalogue `ID -> sévérité, catégorie, titre, correction`, options `--path`, `--min-severity`, `--fail-on`, `--json`, `--list-checks`, `--no-color`), puis le déclarer dans `PRODUCTS` de [entrypoint.py](entrypoint.py).
+
+## Déployer guard dans un cluster (chart Helm)
+
+Le chart [charts/guard](charts/guard) exécute guard **périodiquement dans le cluster** : un CronJob,
+un ServiceAccount en **lecture seule** et aucun accès au démon Docker (pas de `docker.sock`).
+
+```bash
+# Image accessible au cluster (registre privé, ou kind load docker-image guard:1.0 pour kind)
+helm install guard charts/guard -n guard --create-namespace \
+  --set image.repository=registre.exemple/guard --set image.tag=1.0
+
+# Lancer un scan sans attendre la planification, puis lire la synthèse
+kubectl -n guard create job --from=cronjob/guard guard-manuel
+kubectl -n guard logs -f job/guard-manuel
+```
+
+Choix de sécurité :
+
+| Sujet | Choix par défaut | Valeur |
+|-------|------------------|--------|
+| Droits | `get`/`list`/`watch` uniquement, ClusterRole dédiée | `rbac.*` |
+| Secrets | **non lus** : un scanner qui lit tous les Secrets est une cible de choix (guard le signale lui-même, K8S-R03). Sans eux, les releases Helm, les Secrets Argo CD et kubeadmin ne sont pas audités. | `rbac.readSecrets` |
+| Jeton du ServiceAccount | projeté explicitement dans le pod du scan, durée de vie 1 h | `tokenExpirationSeconds` |
+| Pod | non-root (10001), racine en lecture seule, capacités supprimées, seccomp `RuntimeDefault` | `podSecurityContext`, `securityContext` |
+| Réseau | NetworkPolicy optionnelle : DNS + API server (+ Services sondés par les scanners d'exposition) | `networkPolicy.*` |
+| Échec | un problème `HIGH` ou plus met le Job en échec, sans relance : à surveiller (alerte `KubeJobFailed`) | `scan.failOn`, `backoffLimit` |
+
+Principales valeurs :
+
+| Valeur | Défaut | Rôle |
+|--------|--------|------|
+| `schedule` / `timeZone` | `0 3 * * *` / — | planification du scan |
+| `scan.products` | `all` | produits lancés (`kubernetes,helm,fluxcd…`) ; les scanners de fichiers et `docker` sont ignorés en cluster |
+| `scan.minSeverity` / `scan.failOn` | `LOW` / `HIGH` | seuil d'affichage / seuil d'échec du Job |
+| `scan.includeSystem` | `false` | auditer aussi les namespaces système |
+| `report.persistence.enabled` | `false` | conserver `/reports/guard.json` dans un PVC (gardé à la désinstallation) |
+| `license.enabled` / `license.existingSecret` | `false` / — | image de production : Secret contenant `guard-license.json` |
+| `rbac.resources` | ressources standard + CRD Argo CD, Flux, Prometheus Operator, Elastic, OpenShift… | ressources lisibles par groupe d'API, sans joker |
 
 ## Édition sous licence (production)
 
@@ -2669,5 +2709,5 @@ Une cible air-gapped peut **reculer l'horloge** de sa machine pour prolonger une
 - [x] Scanner Spinnaker : installation, configuration, pipelines (`scripts/spinnaker.py`)
 - [x] Scanner Travis CI : configuration, imports, déploiements (`scripts/travis-ci.py`)
 - [x] Choix des produits et mode `all` (synthèse globale, JSON fusionné)
-- [ ] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`)
+- [x] Chart Helm pour déployer guard dans un cluster (CronJob / Job, ServiceAccount en lecture seule, sans `docker.sock`) (`charts/guard`)
 - [ ] Scanners suivants : Vault, SonarQube...

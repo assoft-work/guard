@@ -457,8 +457,48 @@ def run_many(products: list[str], argv: list[str]) -> int:
     return exit_code
 
 
+SA_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
+
+
+def ensure_incluster_kubeconfig() -> None:
+    """Dans un pod sans kubeconfig, écrit un kubeconfig basé sur le ServiceAccount.
+
+    kubectl ne bascule sur la configuration « in-cluster » que si AUCUNE option de
+    connexion n'est passée : avec --request-timeout (utilisé par les scanners pour
+    échouer vite), il vise localhost:8080. Un kubeconfig explicite lève l'ambiguïté
+    pour kubectl comme pour helm. Le jeton est référencé par chemin (tokenFile) :
+    sa rotation par le kubelet reste prise en compte.
+    """
+    host = os.environ.get("KUBERNETES_SERVICE_HOST")
+    port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
+    token = os.path.join(SA_DIR, "token")
+    if not host or os.environ.get("KUBECONFIG") or not os.path.exists(token):
+        return
+    home = os.environ.get("HOME") or tempfile.gettempdir()
+    if os.path.exists(os.path.join(home, ".kube", "config")):
+        return  # kubeconfig monté par l'utilisateur : on le respecte
+    server = f"https://[{host}]:{port}" if ":" in host else f"https://{host}:{port}"
+    cfg = {
+        "apiVersion": "v1",
+        "kind": "Config",
+        "clusters": [{"name": "in-cluster", "cluster": {
+            "server": server, "certificate-authority": os.path.join(SA_DIR, "ca.crt")}}],
+        "users": [{"name": "serviceaccount", "user": {"tokenFile": token}}],
+        "contexts": [{"name": "in-cluster", "context": {"cluster": "in-cluster", "user": "serviceaccount"}}],
+        "current-context": "in-cluster",
+    }
+    try:
+        fd, path = tempfile.mkstemp(prefix="guard-kubeconfig-", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh)  # JSON = YAML valide pour kubectl/helm
+    except OSError:
+        return  # /tmp non inscriptible : on laisse kubectl tenter sa chance
+    os.environ["KUBECONFIG"] = path
+
+
 def main() -> int:
     args = sys.argv[1:]
+    ensure_incluster_kubeconfig()  # avant la licence : elle peut lire l'UID du cluster
     if args and args[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return 0

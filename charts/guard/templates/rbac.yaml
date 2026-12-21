@@ -1,0 +1,56 @@
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "guard.serviceAccountName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "guard.labels" . | nindent 4 }}
+  {{- with .Values.serviceAccount.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+# Pas de montage automatique : le pod du scan projette un jeton à durée courte (cf. cronjob.yaml).
+automountServiceAccountToken: false
+{{- end }}
+{{- if .Values.rbac.create }}
+---
+# Lecture seule : uniquement get/list/watch, jamais de verbe d'écriture.
+# Ressources énumérées (rbac.resources), sans joker : Secrets exclus sauf rbac.readSecrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "guard.fullname" . }}
+  labels:
+    {{- include "guard.labels" . | nindent 4 }}
+rules:
+  {{- range $group, $resources := .Values.rbac.resources }}
+  {{- if $resources }}
+  - apiGroups: [{{ if eq $group "core" }}""{{ else }}{{ $group | quote }}{{ end }}]
+    resources: {{ toJson $resources }}
+    verbs: ["get", "list", "watch"]
+  {{- end }}
+  {{- end }}
+  {{- if .Values.rbac.readSecrets }}
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+  {{- end }}
+  - nonResourceURLs: ["/version", "/healthz", "/readyz", "/livez"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "guard.fullname" . }}
+  labels:
+    {{- include "guard.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "guard.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "guard.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

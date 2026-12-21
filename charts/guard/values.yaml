@@ -1,0 +1,166 @@
+# Valeurs par défaut du chart guard.
+
+image:
+  # Image de développement (Dockerfile) ou de production (Dockerfile.prod, sous licence).
+  repository: guard
+  tag: ""            # défaut : appVersion du chart
+  # Digest sha256:… : prioritaire sur le tag (image immuable, recommandé en production).
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+#  - name: registry-pull
+
+# Planification du scan.
+schedule: "0 3 * * *"        # tous les jours à 3 h
+timeZone: ""                 # ex. Europe/Paris (Kubernetes >= 1.27)
+suspend: false
+concurrencyPolicy: Forbid
+successfulJobsHistoryLimit: 3
+failedJobsHistoryLimit: 3
+# Durée maximale d'un scan, puis arrêt (secondes).
+activeDeadlineSeconds: 1800
+# Un scan qui échoue n'est pas relancé : l'échec est le signal (cf. scan.failOn).
+backoffLimit: 0
+ttlSecondsAfterFinished: 86400
+
+scan:
+  # Produits à lancer : « all » ou liste séparée par des virgules (kubernetes,helm,fluxcd…).
+  # En cluster, seuls les produits qui auditent un cluster ont du sens : les scanners de
+  # fichiers (terraform, ansible, pipelines CI) sont ignorés sans --path. docker est ignoré
+  # (pas de docker.sock, volontairement).
+  products: all
+  # INFO | LOW | MEDIUM | HIGH | CRITICAL
+  minSeverity: LOW
+  # Code retour 1 (Job en échec) si un problème de ce niveau ou plus est trouvé. Vide : jamais.
+  failOn: HIGH
+  # Inclure kube-system et les autres namespaces système.
+  includeSystem: false
+  # Options supplémentaires passées telles quelles à guard.
+  extraArgs: []
+
+# Rapport JSON fusionné (/reports/guard.json). Sans persistance, il est perdu à la fin du Job :
+# la synthèse reste lisible dans les logs du pod.
+report:
+  persistence:
+    enabled: false
+    storageClass: ""
+    size: 1Gi
+    accessModes: ["ReadWriteOnce"]
+    # PVC existant à réutiliser (le chart n'en crée pas).
+    existingClaim: ""
+
+# Licence (image de production) : Secret contenant guard-license.json, monté en /license.json.
+license:
+  enabled: false
+  # Secret existant (recommandé : créé par Vault/VSO, External Secrets…).
+  existingSecret: ""
+  key: guard-license.json
+
+rbac:
+  create: true
+  # Lecture des Secrets : nécessaire pour les releases Helm (stockées dans des Secrets),
+  # les Secrets Argo CD et kubeadmin (OpenShift). Désactivé par défaut : un scanner qui lit
+  # tous les Secrets du cluster est une cible de choix (guard le signale lui-même : K8S-R03).
+  readSecrets: false
+  # Ressources lisibles (get/list/watch), par groupe d'API (« core » = groupe principal).
+  # Listes explicites, sans joker « * » : un joker donnerait aussi accès aux Secrets,
+  # à pods/exec… et guard le signale lui-même (K8S-R02, R03, R05). Mettre un groupe à
+  # null pour le retirer ; ajouter un groupe pour un CRD supplémentaire.
+  resources:
+    core: [namespaces, nodes, pods, services, endpoints, configmaps, serviceaccounts,
+           persistentvolumes, persistentvolumeclaims, resourcequotas, limitranges,
+           replicationcontrollers, events]
+    apps: [deployments, statefulsets, daemonsets, replicasets]
+    batch: [jobs, cronjobs]
+    autoscaling: [horizontalpodautoscalers]
+    policy: [poddisruptionbudgets]
+    networking.k8s.io: [ingresses, ingressclasses, networkpolicies]
+    rbac.authorization.k8s.io: [roles, rolebindings, clusterroles, clusterrolebindings]
+    storage.k8s.io: [storageclasses]
+    apiextensions.k8s.io: [customresourcedefinitions]
+    admissionregistration.k8s.io: [validatingwebhookconfigurations, mutatingwebhookconfigurations,
+                                   validatingadmissionpolicies, validatingadmissionpolicybindings]
+    apiregistration.k8s.io: [apiservices]
+    discovery.k8s.io: [endpointslices]
+    gateway.networking.k8s.io: [gatewayclasses, gateways, httproutes, grpcroutes, tlsroutes, referencegrants]
+    # Argo CD
+    argoproj.io: [applications, applicationsets, appprojects]
+    # Flux CD
+    source.toolkit.fluxcd.io: [gitrepositories, ocirepositories, helmrepositories, helmcharts, buckets]
+    kustomize.toolkit.fluxcd.io: [kustomizations]
+    helm.toolkit.fluxcd.io: [helmreleases]
+    notification.toolkit.fluxcd.io: [providers, alerts, receivers]
+    image.toolkit.fluxcd.io: [imagerepositories, imagepolicies, imageupdateautomations]
+    # Prometheus Operator, Grafana Operator
+    monitoring.coreos.com: [prometheuses, alertmanagers, servicemonitors, podmonitors, probes,
+                            scrapeconfigs, prometheusrules, alertmanagerconfigs, thanosrulers]
+    grafana.integreatly.org: [grafanas, grafanadatasources, grafanadashboards]
+    # Elastic (ECK)
+    elasticsearch.k8s.elastic.co: [elasticsearches]
+    kibana.k8s.elastic.co: [kibanas]
+    beat.k8s.elastic.co: [beats]
+    logstash.k8s.elastic.co: [logstashes]
+    agent.k8s.elastic.co: [agents]
+    # Spinnaker
+    spinnaker.io: [spinnakerservices, spinnakeraccounts]
+    # OpenShift
+    security.openshift.io: [securitycontextconstraints]
+    route.openshift.io: [routes]
+    config.openshift.io: [oauths, apiservers, images, clusterversions, proxies, ingresses]
+    operator.openshift.io: [ingresscontrollers]
+    imageregistry.operator.openshift.io: [configs]
+    oauth.openshift.io: [oauthclients]
+    user.openshift.io: [users, groups, identities]
+    build.openshift.io: [buildconfigs, builds]
+    image.openshift.io: [imagestreams]
+    apps.openshift.io: [deploymentconfigs]
+    template.openshift.io: [templates]
+
+# Jeton du ServiceAccount : projeté explicitement (durée de vie courte, renouvelé par le
+# kubelet) plutôt que monté automatiquement.
+tokenExpirationSeconds: 3600
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+# Restreint les sorties réseau du pod : DNS + API server (+ destinations ajoutées).
+# Les scanners Prometheus, Grafana, Elastic… sondent aussi les Services du cluster :
+# les ajouter dans extraEgress, sinon ces contrôles d'exposition échoueront.
+networkPolicy:
+  enabled: false
+  # CIDR de l'API server (IP des masters ou VIP), port 6443.
+  apiServerCIDRs: []
+  apiServerPort: 6443
+  extraEgress: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

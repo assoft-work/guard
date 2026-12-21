@@ -1,0 +1,13 @@
+apiVersion: v2
+name: guard
+description: >-
+  Scanners de vulnérabilités DevSecOps (guard) exécutés périodiquement dans le cluster :
+  CronJob, ServiceAccount en lecture seule, sans docker.sock.
+type: application
+version: 0.1.0
+appVersion: "1.0"
+keywords:
+  - security
+  - devsecops
+  - scanner
+  - kubernetes
