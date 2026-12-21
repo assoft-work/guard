@@ -216,6 +216,9 @@ def is_secret_value(key: str, value) -> bool:
     value = str(value).strip()
     if not value or key.upper().endswith("_FILE") or value.startswith(("$", "{{")):
         return False
+    # Paramètres *à propos* d'un secret (durée de vie, taille…) : tokenExpirationSeconds, passwordLength…
+    if re.search(r"(seconds|secs|ttl|expiry|expiration|timeout|length|size|count|enabled)$", key, re.I):
+        return False
     if SECRET_REF_KEY.search(key) and not re.search(r"(secret_?key|api_?key|private_?key|access_?key)$", key, re.I):
         return False
     return bool(SECRET_KEY.search(key))
