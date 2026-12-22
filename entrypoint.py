@@ -127,15 +127,16 @@ def _verify_signed(token: dict, signature: bytes) -> None:
 
 def _online_authorize(doc: dict, license_obj: dict, uid: str | None) -> None:
     """Mode « online » : demande au serveur de l'éditeur un jeton d'exécution
-    et décompte un crédit du quota journalier.
+    (le serveur fait autorité sur la validité : abonnement en jours + révocation).
 
-    - quota dépassé / licence révoquée : le serveur répond par une erreur → refus ;
+    - abonnement expiré / licence révoquée / non enregistrée : le serveur répond
+      par une erreur → refus ;
     - serveur injoignable : selon `on_unreachable` (« offline » = repli autorisé
       puisque la licence hors-ligne a déjà été validée, « deny » = refus).
 
     En mode multi-produits / all, seul le processus parent appelle le serveur
-    (GUARD_MULTI non défini) ; les relances par produit ne reconsomment pas de
-    crédit.
+    (GUARD_MULTI non défini) ; les relances par produit ne redemandent pas de
+    jeton.
     """
     import urllib.error
     import urllib.request
@@ -177,8 +178,8 @@ def _online_authorize(doc: dict, license_obj: dict, uid: str | None) -> None:
         raise LicenseError("jeton d'exécution expiré (horloge décalée ?).")
     remaining = token.get("remaining")
     if remaining is not None:
-        print(f"[licence] exécution autorisée en ligne — {remaining} crédit(s) "
-              "restant(s) aujourd'hui", flush=True)
+        print(f"[licence] exécution autorisée en ligne — {remaining} jour(s) "
+              "de validité restant(s)", flush=True)
 
 
 def _offline_quota_consume(license_obj: dict, uid: str | None, quota: int) -> None:
@@ -311,9 +312,9 @@ def verify_license() -> dict | None:
                 "ce cluster n'est pas couvert par la licence "
                 f"(UID kube-system {uid}). Contactez l'éditeur.")
 
-    # 5. Décompte des crédits. En multi-produits / all, seul le parent consomme.
-    #    - online : activation + quota auprès du serveur de l'éditeur ;
-    #    - offline avec quota : compteur journalier local.
+    # 5. Contrôle d'exécution. En multi-produits / all, seul le parent le fait.
+    #    - online  : jeton d'exécution auprès du serveur (jours + révocation) ;
+    #    - offline avec quota : décompte d'un crédit du compteur journalier local.
     if online:
         _online_authorize(doc, license_obj, uid)
     elif offline_quota:
