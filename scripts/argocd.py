@@ -419,7 +419,7 @@ def check_cluster(report: k8s.Report, kubectl: list[str], include_system: bool) 
     for resource in ("applications.argoproj.io", "applicationsets.argoproj.io", "appprojects.argoproj.io"):
         items, err = kget(kubectl, resource, "-A")
         apps += items
-        if err and "forbidden" in err.lower():
+        if err and (k8s.is_unreachable(err) or "forbidden" in err.lower()):
             raise RuntimeError(err)
     if not servers and not apps:
         report.add("ACD-I01", "cluster")

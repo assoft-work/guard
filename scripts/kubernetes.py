@@ -200,6 +200,24 @@ def run(cmd: list[str], timeout: int = 120) -> tuple[int, str, str]:
         return 124, "", f"délai dépassé : {' '.join(cmd)}"
 
 
+# Messages d'erreur kubectl/helm signalant que l'API du cluster est INJOIGNABLE
+# (réseau, API down, kubeconfig cassé) — à distinguer d'un refus de droits
+# (« forbidden »), qui lui est un simple manque de permissions. Un cluster
+# injoignable doit faire ÉCHOUER le scan (sinon faux négatif : « 0 objet, OK »),
+# pas être confondu avec un cluster réellement vide.
+_UNREACHABLE_RE = re.compile(
+    r"unable to connect to the server|cluster unreachable|was refused|"
+    r"connection refused|no route to host|i/o timeout|no such host|dial tcp|"
+    r"tls handshake timeout|context deadline exceeded|"
+    r"couldn't get current server api",
+    re.I)
+
+
+def is_unreachable(err: str) -> bool:
+    """Vrai si le message d'erreur kubectl/helm indique un cluster injoignable."""
+    return bool(err and _UNREACHABLE_RE.search(err) and "forbidden" not in err.lower())
+
+
 def timeout_seconds(value: str) -> int | None:
     """Convertit une durée kubectl ('15s', '1m', '2h', '0') en secondes ; None = illimité."""
     if not value or value == "0":

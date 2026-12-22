@@ -453,7 +453,7 @@ def check_cluster(report, kubectl: list[str], include_system: bool) -> int:
     objects = []
     for resource in FLUX_RESOURCES:
         found, err = kget(kubectl, resource, "-A")
-        if err and "forbidden" in err.lower():
+        if err and (k8s.is_unreachable(err) or "forbidden" in err.lower()):
             raise RuntimeError(err)
         objects += found
     controllers, _ = kget(kubectl, "deployments", "-A", "-l", "app.kubernetes.io/part-of=flux")

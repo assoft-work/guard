@@ -225,6 +225,9 @@ def check_releases(report: k8s.Report, helm: list[str], include_system: bool) ->
     code, out, err = k8s.run([*helm, "list", "-A", "--all", "--max", "100000", "-o", "json"], timeout=180)
     if code != 0:
         msg = err.strip().splitlines()[-1] if err.strip() else "helm list a échoué"
+        # Cluster injoignable : ÉCHOUER le scan plutôt que faire croire « 0 release ».
+        if k8s.is_unreachable(err):
+            raise RuntimeError(f"cluster injoignable : {msg}")
         if "forbidden" in msg.lower():
             msg = "droits insuffisants : get/list sur les Secrets requis"
         report.add("HLM-R01", "cluster", msg[:160])
@@ -323,9 +326,13 @@ def main() -> int:
             helm += ["--kube-context", args.context]
             kubectl += ["--context", args.context]
         print("[*] Releases Helm du cluster...", file=sys.stderr)
-        n_rel, n_obj = check_releases(report, helm, args.include_system)
-        if shutil.which("kubectl"):
-            check_tiller(report, kubectl)
+        try:
+            n_rel, n_obj = check_releases(report, helm, args.include_system)
+            if shutil.which("kubectl"):
+                check_tiller(report, kubectl)
+        except RuntimeError as exc:
+            print(f"Erreur : impossible d'interroger le cluster.\n{exc}", file=sys.stderr)
+            return 2
         print(f"    {n_rel} release(s), {n_obj} objet(s) installé(s) analysé(s)", file=sys.stderr)
 
     sys.stderr.flush()
