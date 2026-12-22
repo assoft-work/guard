@@ -62,6 +62,9 @@ SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts")
 _BAKED_PUBKEY = ""  # @@PUBKEY@@ (remplacé au build de production — ne pas renommer ce marqueur)
 EMBEDDED_PUBKEY = _BAKED_PUBKEY or os.environ.get("GUARD_LICENSE_PUBKEY", "")
 LICENSE_PATH = os.environ.get("GUARD_LICENSE", "/license.json")
+# Compteur de quota hors-ligne : fichier persistant (par défaut sur le volume de
+# rapports). Doit survivre entre deux exécutions pour que le quota ait un sens.
+QUOTA_STATE_PATH = os.environ.get("GUARD_QUOTA_STATE", "/reports/.guard-quota.json")
 # Tolérance d'horloge : une licence émise "dans le futur" de moins de 24 h
 # reste acceptée (décalages de fuseau / NTP).
 CLOCK_SKEW_SECONDS = 24 * 3600
@@ -178,6 +181,53 @@ def _online_authorize(doc: dict, license_obj: dict, uid: str | None) -> None:
               "restant(s) aujourd'hui", flush=True)
 
 
+def _offline_quota_consume(license_obj: dict, uid: str | None, quota: int) -> None:
+    """Mode hors-ligne avec quota : décompte local des exécutions du jour.
+
+    Le compteur vit sur le client (fichier persistant QUOTA_STATE_PATH), à la
+    différence du mode online où un serveur de confiance tient le compte. Il
+    protège contre un usage trop fréquent, pas contre un client malveillant (qui
+    pourrait effacer le fichier) : c'est le compromis assumé d'une licence air-gap.
+
+    La clé combine le nonce de la licence et l'UID du cluster : changer de licence
+    ou de cluster repart d'un compteur neuf. Seul le parent appelle cette fonction
+    (GUARD_MULTI non défini), donc « all » ne consomme qu'un crédit.
+    """
+    key = f"{license_obj.get('nonce', '?')}:{uid or '_'}"
+    today = datetime.now(timezone.utc).date().isoformat()
+    try:
+        with open(QUOTA_STATE_PATH, encoding="utf-8") as fh:
+            state = json.load(fh)
+        if not isinstance(state, dict):
+            state = {}
+    except (OSError, ValueError):
+        state = {}
+
+    entry = state.get(key) or {}
+    count = entry.get("count", 0) if entry.get("date") == today else 0
+    if count >= quota:
+        raise LicenseError(
+            f"quota journalier de la licence atteint ({quota}/{quota} aujourd'hui). "
+            "Réessayez demain, ou demandez un quota plus élevé à l'éditeur.")
+
+    state[key] = {"date": today, "count": count + 1}
+    try:
+        os.makedirs(os.path.dirname(QUOTA_STATE_PATH) or ".", exist_ok=True)
+        tmp = f"{QUOTA_STATE_PATH}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(state, fh)
+        os.replace(tmp, QUOTA_STATE_PATH)
+    except OSError as exc:
+        # Sans stockage persistant inscriptible, le quota ne peut pas être garanti.
+        # On prévient mais on ne bloque pas l'audit (fail-open volontaire).
+        print(f"[licence] quota non décompté — stockage non inscriptible ({exc}). "
+              f"Montez un volume persistant sur {os.path.dirname(QUOTA_STATE_PATH)}.",
+              file=sys.stderr, flush=True)
+        return
+    print(f"[licence] exécution {count + 1}/{quota} aujourd'hui (quota hors-ligne)",
+          flush=True)
+
+
 def verify_license() -> dict | None:
     """Vérifie la licence. Lève LicenseError si invalide.
 
@@ -241,8 +291,13 @@ def verify_license() -> dict | None:
     #    l'UID pour l'activation en ligne. On n'interroge le cluster que si
     #    c'est nécessaire (évite un appel kubectl inutile en air-gap pur).
     clusters = license_obj.get("clusters", "*")
-    online = license_obj.get("mode") == "online" and not os.environ.get("GUARD_MULTI")
-    uid = _cluster_uid() if (clusters != "*" or online) else None
+    mode_online = license_obj.get("mode") == "online"
+    is_parent = not os.environ.get("GUARD_MULTI")
+    online = mode_online and is_parent
+    quota = license_obj.get("daily_quota")
+    # Offline + quota : décompte local (le mode online, lui, délègue le quota au serveur).
+    offline_quota = (not mode_online) and bool(quota) and is_parent
+    uid = _cluster_uid() if (clusters != "*" or online or offline_quota) else None
     if clusters != "*":
         allowed = set(clusters if isinstance(clusters, list) else [clusters])
         if uid is None:
@@ -256,10 +311,13 @@ def verify_license() -> dict | None:
                 "ce cluster n'est pas couvert par la licence "
                 f"(UID kube-system {uid}). Contactez l'éditeur.")
 
-    # 5. Mode en ligne (optionnel) : activation + quota auprès du serveur.
-    #    En multi-produits / all, seul le parent consomme un crédit.
+    # 5. Décompte des crédits. En multi-produits / all, seul le parent consomme.
+    #    - online : activation + quota auprès du serveur de l'éditeur ;
+    #    - offline avec quota : compteur journalier local.
     if online:
         _online_authorize(doc, license_obj, uid)
+    elif offline_quota:
+        _offline_quota_consume(license_obj, uid, int(quota))
 
     return license_obj
 

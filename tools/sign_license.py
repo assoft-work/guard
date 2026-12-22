@@ -107,6 +107,10 @@ def cmd_issue(a: argparse.Namespace) -> int:
         license_obj["server"] = a.server.rstrip("/")
         license_obj["daily_quota"] = a.daily_quota
         license_obj["on_unreachable"] = a.on_unreachable
+    # Mode hors-ligne : un quota > 0 est décompté localement par guard
+    # (compteur journalier). 0 = illimité (champ omis).
+    elif a.daily_quota and a.daily_quota > 0:
+        license_obj["daily_quota"] = a.daily_quota
 
     signature = b64(priv.sign(canonical(license_obj)))
     doc = {"license": license_obj, "signature": signature}
@@ -120,10 +124,13 @@ def cmd_issue(a: argparse.Namespace) -> int:
     print(f"  clusters : {clusters if clusters == '*' else len(clusters)} "
           f"{'(illimité)' if clusters == '*' else 'autorisé(s)'}")
     print(f"  valable  : {license_obj['issued_at']} → {license_obj['expires_at']}")
-    print(f"  mode     : {license_obj.get('mode', 'offline')}"
-          + (f" (serveur {license_obj['server']}, quota {license_obj['daily_quota']}/j, "
-             f"injoignable → {license_obj['on_unreachable']})"
-             if a.mode == "online" else ""))
+    if a.mode == "online":
+        print(f"  mode     : online (serveur {license_obj['server']}, "
+              f"quota {license_obj['daily_quota']}/j, "
+              f"injoignable → {license_obj['on_unreachable']})")
+    else:
+        q = license_obj.get("daily_quota")
+        print(f"  mode     : offline (quota {q}/j)" if q else "  mode     : offline (illimité)")
     return 0
 
 
@@ -171,7 +178,8 @@ def main() -> int:
                    help="offline (défaut, air-gap) ou online (activation + quota)")
     i.add_argument("--server", help="URL du serveur de licence (mode online)")
     i.add_argument("--daily-quota", type=int, default=5,
-                   help="exécutions autorisées par 24 h (mode online, défaut 5)")
+                   help="exécutions autorisées par 24 h (online : imposé par le serveur ; "
+                        "offline : décompté localement par guard ; 0 = illimité ; défaut 5)")
     i.add_argument("--on-unreachable", choices=["offline", "deny"], default="offline",
                    help="serveur injoignable : offline = repli autorisé, deny = refus")
     i.set_defaults(func=cmd_issue)
