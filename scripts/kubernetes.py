@@ -234,8 +234,13 @@ def is_secret_value(key: str, value) -> bool:
     value = str(value).strip()
     if not value or key.upper().endswith("_FILE") or value.startswith(("$", "{{")):
         return False
-    # Paramètres *à propos* d'un secret (durée de vie, taille…) : tokenExpirationSeconds, passwordLength…
-    if re.search(r"(seconds|secs|ttl|expiry|expiration|timeout|length|size|count|enabled)$", key, re.I):
+    # Valeur booléenne / directive, pas un secret : MARIADB_RANDOM_ROOT_PASSWORD=yes,
+    # ALLOW_EMPTY_PASSWORD=true, ONETIME_PASSWORD=1… (drapeaux des images MySQL/MariaDB).
+    if value.lower() in {"true", "false", "yes", "no", "on", "off", "0", "1"}:
+        return False
+    # Paramètres *à propos* d'un secret (durée de vie, taille, liste d'audiences…) :
+    # tokenExpirationSeconds, passwordLength, TOKEN_AUDIENCES…
+    if re.search(r"(seconds|secs|ttl|expiry|expiration|timeout|length|size|count|enabled|audiences)$", key, re.I):
         return False
     if SECRET_REF_KEY.search(key) and not re.search(r"(secret_?key|api_?key|private_?key|access_?key)$", key, re.I):
         return False
